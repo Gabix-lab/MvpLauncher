@@ -4,12 +4,12 @@ namespace MvpLauncher.Infrastructure
 {
     public static class DiscordSyncConfig
     {
+        // Élesben a bot a Bot-Hostingon fut, a nyilvános HTTPS címen.
         // Fejlesztéskor a bot processze a localhost:3000-en figyel.
-        // Élesben a hosting nyilvános címe (Bot-Hosting: a primary port
-        // HTTPS címe). A feloldás sorrendje:
+        // A feloldás sorrendje:
         //   1. MVP_DISCORD_API környezeti változó (teszthez / gyors váltáshoz)
-        //   2. a beégetett cím (éles)
-        public const string DefaultApiBase = "http://localhost:3000";
+        //   2. a beégetett cím (éles, Bot-Hosting)
+        public const string DefaultApiBase = "https://dripgrx0dw.apps.bot-hosting.cloud";
 
         public static string ApiBase =>
             string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MVP_DISCORD_API"))
