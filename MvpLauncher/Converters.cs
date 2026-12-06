@@ -21,11 +21,19 @@ namespace MvpLauncher
 
     public class LockedToGrayConverter : IValueConverter
     {
+        private static readonly SolidColorBrush LockedBrush = CreateFrozenBrush(0x71, 0x71, 0x7A);
+        private static readonly SolidColorBrush UnlockedBrush = CreateFrozenBrush(0xFF, 0xFF, 0xFF);
+
+        private static SolidColorBrush CreateFrozenBrush(byte r, byte g, byte b)
+        {
+            var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+            brush.Freeze();
+            return brush;
+        }
+
         public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
         {
-            if (value is bool locked && locked)
-                return new SolidColorBrush(Color.FromRgb(0x71, 0x71, 0x7A));
-            return new SolidColorBrush(Colors.White);
+            return value is bool locked && locked ? LockedBrush : UnlockedBrush;
         }
 
         public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)

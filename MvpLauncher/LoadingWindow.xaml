@@ -12,6 +12,7 @@
         Background="Transparent"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display"
         FontFamily="Segoe UI">
 
     <Window.Resources>
@@ -25,10 +26,6 @@
             BorderBrush="#1F1F26"
             BorderThickness="1"
             CornerRadius="18">
-        <Border.Effect>
-            <DropShadowEffect Color="Black" BlurRadius="40" ShadowDepth="0" Opacity="0.65"/>
-        </Border.Effect>
-
         <Grid>
             <Rectangle>
                 <Rectangle.Fill>

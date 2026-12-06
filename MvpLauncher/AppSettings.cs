@@ -21,14 +21,17 @@ namespace MvpLauncher
         public string Language { get; set; } = "hu";
         public string JavaPreset { get; set; } = "Default";
         public string JavaArgs { get; set; } = "";
+        public string SelectedGameVersion { get; set; } = GameInstance.DefaultGameVersion;
         public ObservableCollection<InstanceProfile> InstanceProfiles { get; set; } = new();
         public string SelectedInstanceProfile { get; set; } = "";
         public List<string> MultiLaunchAccounts { get; set; } = new();
 
         public static string SettingsPath =>
             Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                ".mvplauncher",
+                TestMode.ResolveDataDirectory(
+                    Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                        ".mvplauncher")),
                 "settings.json");
 
         public static AppSettings Load()
@@ -41,15 +44,7 @@ namespace MvpLauncher
                     var s = JsonSerializer.Deserialize<AppSettings>(json);
                     if (s != null)
                     {
-                        if (s.Profiles == null || s.Profiles.Count == 0)
-                        {
-                            s.Profiles = new List<Profile> { new Profile { Name = "Player" } };
-                            s.SelectedProfile = "Player";
-                        }
-                        if (string.IsNullOrEmpty(s.Language)) s.Language = "hu";
-                        if (string.IsNullOrEmpty(s.JavaPreset)) s.JavaPreset = "Default";
-                        if (s.InstanceProfiles == null) s.InstanceProfiles = new ObservableCollection<InstanceProfile>();
-                        if (s.MultiLaunchAccounts == null) s.MultiLaunchAccounts = new List<string>();
+                        s.Normalize();
                         return s;
                     }
                 }
@@ -66,10 +61,84 @@ namespace MvpLauncher
                 Language = "hu",
                 JavaPreset = "Default",
                 JavaArgs = "",
+                SelectedGameVersion = GameInstance.DefaultGameVersion,
                 InstanceProfiles = new ObservableCollection<InstanceProfile>(),
                 SelectedInstanceProfile = "",
                 MultiLaunchAccounts = new List<string>()
             };
+        }
+
+        public void Normalize()
+        {
+            if (Profiles == null)
+                Profiles = new List<Profile>();
+
+            Profiles.RemoveAll(p => p == null || string.IsNullOrWhiteSpace(p.Name));
+
+            if (Profiles.Count == 0)
+            {
+                Profiles = new List<Profile> { new Profile { Name = "Player" } };
+                SelectedProfile = "Player";
+            }
+            else if (string.IsNullOrEmpty(SelectedProfile))
+            {
+                SelectedProfile = Profiles[0].Name;
+            }
+
+            if (string.IsNullOrEmpty(Language)) Language = "hu";
+            if (string.IsNullOrEmpty(JavaPreset)) JavaPreset = "Default";
+            if (JavaArgs == null) JavaArgs = "";
+
+            if (Theme != "Dark" && Theme != "Light" && Theme != "System")
+                Theme = "System";
+
+            if (LauncherBehavior != "Close" && LauncherBehavior != "Hide" && LauncherBehavior != "Nothing")
+                LauncherBehavior = "Hide";
+
+            SelectedGameVersion = GameInstance.Normalize(SelectedGameVersion);
+
+            if (InstanceProfiles == null)
+            {
+                InstanceProfiles = new ObservableCollection<InstanceProfile>();
+            }
+            else
+            {
+                for (var i = InstanceProfiles.Count - 1; i >= 0; i--)
+                {
+                    var profile = InstanceProfiles[i];
+                    if (profile == null || string.IsNullOrWhiteSpace(profile.Name))
+                        InstanceProfiles.RemoveAt(i);
+                }
+            }
+
+            if (MultiLaunchAccounts == null)
+                MultiLaunchAccounts = new List<string>();
+        }
+
+        public void CopyFrom(AppSettings source)
+        {
+            if (source == null) return;
+
+            source.Normalize();
+
+            Profiles = new List<Profile>(source.Profiles);
+            SelectedProfile = source.SelectedProfile;
+            RamMb = source.RamMb;
+            Theme = source.Theme;
+            LauncherBehavior = source.LauncherBehavior;
+            Language = source.Language;
+            JavaPreset = source.JavaPreset;
+            JavaArgs = source.JavaArgs;
+            SelectedGameVersion = source.SelectedGameVersion;
+
+            // Keep the same ObservableCollection instance so the existing WPF
+            // bindings stay attached.
+            InstanceProfiles.Clear();
+            foreach (var profile in source.InstanceProfiles)
+                InstanceProfiles.Add(profile);
+
+            SelectedInstanceProfile = source.SelectedInstanceProfile;
+            MultiLaunchAccounts = new List<string>(source.MultiLaunchAccounts);
         }
 
         public void Save()

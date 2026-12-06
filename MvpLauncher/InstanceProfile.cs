@@ -17,6 +17,12 @@ namespace MvpLauncher
 
         public List<string> EnabledMods { get; set; } = new();
 
+        // Enabled mod lists are tracked separately for every supported game
+        // version, because each version has its own mods folder. The flat
+        // EnabledMods list is kept for backwards compatibility and mirrors the
+        // default version.
+        public Dictionary<string, List<string>> EnabledModsByVersion { get; set; } = new();
+
         [JsonIgnore]
         public bool IsEditing
         {

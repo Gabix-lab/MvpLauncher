@@ -123,7 +123,7 @@ namespace MvpLauncher
 
         public async Task<List<ModrinthHit>> SearchAsync(
             string query,
-            string gameVersion = "1.19.4",
+            string gameVersion = GameInstance.DefaultGameVersion,
             string loader = "fabric",
             int limit = 20)
         {
@@ -172,7 +172,7 @@ namespace MvpLauncher
 
         public async Task<List<ModrinthVersion>> GetVersionsAsync(
             string projectId,
-            string gameVersion = "1.19.4",
+            string gameVersion = GameInstance.DefaultGameVersion,
             string loader = "fabric")
         {
             var versions = new List<ModrinthVersion>();

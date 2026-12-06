@@ -10,12 +10,19 @@ namespace MvpLauncher
         private static readonly HttpClient _http = MvpLauncher.Infrastructure.HttpClients.Shared;
         private const string UserAgent = "MvpLauncher/1.0.12";
 
-        public static async Task EnsureRequiredModsAsync(string modsFolder, IProgress<string>? progress = null)
+        public static async Task<bool> EnsureRequiredModsAsync(
+            string modsFolder,
+            string gameVersion,
+            IProgress<string>? progress = null)
         {
-            try { Directory.CreateDirectory(modsFolder); } catch { return; }
+            try { Directory.CreateDirectory(modsFolder); } catch { return false; }
 
-            await EnsureModAsync(modsFolder, "fabric-api", "Fabric API", progress);
-            await EnsureModAsync(modsFolder, "satin-api", "Satin API", progress);
+            bool fabricInstalled = await EnsureModAsync(
+                modsFolder, "fabric-api", "Fabric API", gameVersion, progress);
+            bool satinInstalled = await EnsureModAsync(
+                modsFolder, "satin-api", "Satin API", gameVersion, progress);
+
+            return fabricInstalled || satinInstalled;
         }
 
         private static bool HasValidFile(string modsFolder, string slug)
@@ -42,14 +49,19 @@ namespace MvpLauncher
             return false;
         }
 
-        private static async Task EnsureModAsync(string modsFolder, string slug, string displayName, IProgress<string>? progress)
+        private static async Task<bool> EnsureModAsync(
+            string modsFolder,
+            string slug,
+            string displayName,
+            string gameVersion,
+            IProgress<string>? progress)
         {
             try
             {
                 if (HasValidFile(modsFolder, slug))
                 {
                     progress?.Report($"{displayName}: már telepítve");
-                    return;
+                    return false;
                 }
 
                 progress?.Report($"{displayName}: keresés...");
@@ -60,18 +72,18 @@ namespace MvpLauncher
                 {
                     progress?.Report($"{displayName}: nem található a Modrinthon");
                     Debug.WriteLine($"[AutoModInstaller] {displayName}: project nem található (slug: {slug})");
-                    return;
+                    return false;
                 }
 
                 progress?.Report($"{displayName}: verzió keresése...");
 
-                var (downloadUrl, filename) = await TryGetVersionDownloadAsync(projectId, displayName);
+                var (downloadUrl, filename) = await TryGetVersionDownloadAsync(projectId, displayName, gameVersion);
 
                 if (string.IsNullOrEmpty(downloadUrl) || string.IsNullOrEmpty(filename))
                 {
-                    progress?.Report($"{displayName}: nincs 1.19.4 Fabric verzió");
+                    progress?.Report($"{displayName}: nincs {gameVersion} Fabric verzió");
                     Debug.WriteLine($"[AutoModInstaller] {displayName}: nincs megfelelő verzió");
-                    return;
+                    return false;
                 }
 
                 progress?.Report($"{displayName}: letöltés ({filename})...");
@@ -88,7 +100,7 @@ namespace MvpLauncher
                 {
                     progress?.Report($"{displayName}: a letöltött fájl nem érvényes jar");
                     Debug.WriteLine($"[AutoModInstaller] {displayName}: nem jar fájl ({bytes.Length} byte)");
-                    return;
+                    return false;
                 }
 
                 string destPath = Path.Combine(modsFolder, filename);
@@ -96,11 +108,13 @@ namespace MvpLauncher
 
                 progress?.Report($"{displayName}: letöltve ({bytes.Length / 1024} KB)");
                 Debug.WriteLine($"[AutoModInstaller] {displayName}: OK - {destPath}");
+                return true;
             }
             catch (Exception ex)
             {
                 progress?.Report($"{displayName}: HIBA - {ex.Message}");
                 Debug.WriteLine($"[AutoModInstaller] {displayName} HIBA: {ex}");
+                return false;
             }
         }
 
@@ -178,7 +192,10 @@ namespace MvpLauncher
             return null;
         }
 
-        private static async Task<(string? url, string? filename)> TryGetVersionDownloadAsync(string projectId, string displayName)
+        private static async Task<(string? url, string? filename)> TryGetVersionDownloadAsync(
+            string projectId,
+            string displayName,
+            string gameVersion)
         {
             try
             {
@@ -210,7 +227,11 @@ namespace MvpLauncher
                     {
                         foreach (var v in gv.EnumerateArray())
                         {
-                            if (v.GetString() == "1.19.4") { okGame = true; break; }
+                            if (string.Equals(v.GetString(), gameVersion, StringComparison.OrdinalIgnoreCase))
+                            {
+                                okGame = true;
+                                break;
+                            }
                         }
                     }
                     if (!okGame) continue;
@@ -258,7 +279,7 @@ namespace MvpLauncher
                     }
                 }
 
-                Debug.WriteLine($"[AutoModInstaller] {displayName}: nincs 1.19.4 fabric verzió a listában");
+                Debug.WriteLine($"[AutoModInstaller] {displayName}: nincs {gameVersion} fabric verzió a listában");
             }
             catch (Exception ex)
             {

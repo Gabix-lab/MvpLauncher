@@ -25,7 +25,9 @@ namespace MvpLauncher
         };
 
         private static readonly object _installLock = new();
+        private static readonly object _findLock = new();
         private static Task<string?>? _installTask;
+        private static Task<string?>? _findTask;
         private static string? _cachedPath;
         private static string? _cachedPathFromDisk;
 
@@ -133,7 +135,10 @@ namespace MvpLauncher
         {
             var cached = _cachedPath ?? TryReadCachedPath();
             if (!string.IsNullOrEmpty(cached) && File.Exists(cached) && IsVersionSufficient(cached, minMajorVersion))
+            {
+                _cachedPath = cached;
                 return cached;
+            }
 
             try
             {
@@ -204,13 +209,43 @@ namespace MvpLauncher
             return null;
         }
 
+        private static bool HasUsableCachedPath(int minMajorVersion)
+        {
+            var cached = _cachedPath;
+            if (string.IsNullOrEmpty(cached) || !File.Exists(cached)) return false;
+
+            // Paths stored in _cachedPath were validated before being cached.
+            // Only a caller asking for a newer major version needs revalidation.
+            return minMajorVersion <= RequiredMajorVersion ||
+                   IsVersionSufficient(cached, minMajorVersion);
+        }
+
         public static Task<string?> FindJavaAsync(int minMajorVersion = RequiredMajorVersion)
         {
-            var cached = _cachedPath ?? TryReadCachedPath();
-            if (!string.IsNullOrEmpty(cached) && File.Exists(cached) && IsVersionSufficient(cached, minMajorVersion))
-                return Task.FromResult<string?>(cached);
+            // Only trust a path that was already validated in this process. Reading
+            // the on-disk cache validates it by launching `java -version`, which must
+            // never happen on the UI thread.
+            if (HasUsableCachedPath(minMajorVersion))
+                return Task.FromResult<string?>(_cachedPath);
 
-            return Task.Run(() => FindJava(minMajorVersion));
+            lock (_findLock)
+            {
+                // Share one in-flight search so the startup path and the background
+                // installer never scan every Java directory twice.
+                if (minMajorVersion == RequiredMajorVersion &&
+                    _findTask != null &&
+                    !_findTask.IsCompleted)
+                {
+                    return _findTask;
+                }
+
+                var task = Task.Run(() => FindJava(minMajorVersion));
+
+                if (minMajorVersion == RequiredMajorVersion)
+                    _findTask = task;
+
+                return task;
+            }
         }
 
         private static string? FindJavaInFolder(string folder, int minMajorVersion)
@@ -236,18 +271,33 @@ namespace MvpLauncher
                 if (_installTask != null && !_installTask.IsCompleted)
                     return _installTask;
 
-                var found = FindJava();
-                if (found != null)
+                if (HasUsableCachedPath(RequiredMajorVersion))
                 {
-                    JavaReady?.Invoke(null, found);
-                    return Task.FromResult<string?>(found);
+                    JavaReady?.Invoke(null, _cachedPath);
+                    return Task.FromResult(_cachedPath);
                 }
 
                 InstallStateChanged?.Invoke(null, true);
                 _installTask = Task.Run(async () =>
                 {
-                    try { return await DoInstallAsync(); }
-                    catch (Exception ex) { Debug.WriteLine($"[JavaManager] Install error: {ex}"); return null; }
+                    try
+                    {
+                        // Search off the UI thread first; only download when no
+                        // suitable JRE/JDK exists on the machine.
+                        var found = await FindJavaAsync().ConfigureAwait(false);
+                        if (found != null)
+                        {
+                            JavaReady?.Invoke(null, found);
+                            return found;
+                        }
+
+                        return await DoInstallAsync().ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.WriteLine($"[JavaManager] Install error: {ex}");
+                        return null;
+                    }
                     finally
                     {
                         InstallStateChanged?.Invoke(null, false);
@@ -262,9 +312,8 @@ namespace MvpLauncher
         {
             try
             {
-                if (!string.IsNullOrEmpty(_cachedPath) && File.Exists(_cachedPath)) return;
-                var found = FindJava();
-                if (found != null) { _cachedPath = found; return; }
+                if (HasUsableCachedPath(RequiredMajorVersion)) return;
+                if (IsInstalling) return;
 
                 _ = Task.Run(async () => { try { await EnsureJavaAsync(); } catch { } });
             }

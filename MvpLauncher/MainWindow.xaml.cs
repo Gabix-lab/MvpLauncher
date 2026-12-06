@@ -10,11 +10,11 @@ using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 using System.Reflection;
+using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -30,20 +30,33 @@ namespace MvpLauncher
         private const string SingleInstanceName = "Single Launch";
         private const string MultiInstanceName = "Multi Launch";
         private const int MaxLevenshteinDistance = 2;
-        private const string SupportedGameVersion = "1.19.4";
         private const string SupportedLoader = "fabric";
+        private const string GithubRepoUrl = "https://github.com/Gabix-lab/MvpLauncher";
+
         private static readonly TimeSpan FailedDependencyRetryDelay = TimeSpan.FromMinutes(5);
 
         public static readonly string AppVersion =
             Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0";
 
-        private const string GithubRepoUrl =
-            "https://github.com/Gabix-lab/MvpLauncher";
+        private readonly string _sharedBasePath;
+        private readonly CacheModManager _cacheManager;
+        private readonly AppSettings _settings;
+        private readonly ModMetadataCache _metadataCache = new();
+        private readonly SemaphoreSlim _modLoadLock = new(1, 1);
 
         private MinecraftPath _minecraftPath;
         private string _modsFolder;
-        private CacheModManager _cacheManager;
-        private AppSettings _settings;
+        private string _gameVersion;
+
+        private readonly Dictionary<string, string> _resolvedDepCache =
+            new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, ModrinthProject> _projectResolutionCache =
+            new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, DateTime> _failedDependencyAttempts =
+            new(StringComparer.OrdinalIgnoreCase);
+
+        private readonly ModrinthService _modrinth = new();
+
         private bool _isUpdatingMods;
         private bool _isLoadingProfiles;
         private bool _isLoadingSettings;
@@ -51,36 +64,47 @@ namespace MvpLauncher
         private bool _restoringMultiLaunch;
         private bool _applyingInstance;
         private bool _isLoadingInstanceSelector = true;
+        private bool _isLoadingGameVersion = true;
         private bool _isClosed;
-        private bool _viewTransitioning;
+        private int _viewTransitionToken;
         private bool _marcsiMode;
         private bool _isProcessingDeps;
+        private bool _dependencyProcessingQueued;
+        private bool _refreshCategoriesQueued;
+
         private JELoginHandler? _loginHandler;
         private System.Windows.Threading.DispatcherTimer? _updateTimer;
         private System.Windows.Threading.DispatcherTimer? _searchDebounceTimer;
         private System.Windows.Threading.DispatcherTimer? _saveDebounceTimer;
+        private System.Windows.Threading.DispatcherTimer? _discordSyncDebounceTimer;
+        private readonly DiscordTokenStore _discordTokenStore = new();
+        private readonly DiscordSyncService _discordSync = new();
+        private DiscordAuthState? _discordAuth;
+        private bool _discordSyncReady;
+        private bool _isApplyingRemoteSettings;
+        private bool _discordBusy;
+        private bool _discordPushRunning;
+        private bool _discordPushQueued;
         private string? _javaPath;
         private UpdateManager? _velopack;
         private string? _cachedFabricVersionName;
         private string? _cachedAssetsVersionName;
-        private ModMetadataCache _metadataCache = new();
-        private readonly SemaphoreSlim _modLoadLock = new(1, 1);
-        private static readonly HttpClient _staticHttp = HttpClients.Shared;
-
-        private readonly Dictionary<string, string> _resolvedDepCache =
-            new(StringComparer.OrdinalIgnoreCase);
-
-        private readonly Dictionary<string, ModrinthProject> _projectResolutionCache =
-            new(StringComparer.OrdinalIgnoreCase);
-
-        private readonly Dictionary<string, DateTime> _failedDependencyAttempts =
-            new(StringComparer.OrdinalIgnoreCase);
-
-        private bool _dependencyProcessingQueued;
-
-        public ICollectionView FilteredMods { get; }
 
         private string _searchText = "";
+        private ModrinthItem? _selectedModrinthItem;
+        private int _versionLoadToken;
+        private int _modrinthSearchToken;
+
+        public ObservableRangeCollection<ModItem> AllMods { get; } = new();
+        public ObservableRangeCollection<ModItem> EnabledMods { get; } = new();
+        public ObservableRangeCollection<ModItem> MandatoryMods { get; } = new();
+        public ObservableRangeCollection<ModItem> DisabledMods { get; } = new();
+        public ObservableRangeCollection<ModrinthItem> ModrinthResults { get; } = new();
+        public ObservableRangeCollection<ModrinthVersion> ModrinthVersions { get; } = new();
+        public ObservableCollection<MultiLaunchInstance> MultiLaunchInstances { get; } = new();
+
+        public ObservableCollection<InstanceProfile> InstanceProfiles => _settings.InstanceProfiles;
+
         public string SearchText
         {
             get => _searchText;
@@ -102,7 +126,6 @@ namespace MvpLauncher
                         mod.LockReason = null;
                     }
 
-                    FilteredMods?.Refresh();
                     RefreshModCategories();
 
                     if (lblStatus != null)
@@ -112,66 +135,9 @@ namespace MvpLauncher
 
                 _searchText = value ?? "";
                 OnPropertyChanged();
-                FilteredMods?.Refresh();
                 RefreshModCategories();
             }
         }
-
-        private ModFilter _selectedModFilter = ModFilter.All;
-        public ModFilter SelectedModFilter
-        {
-            get => _selectedModFilter;
-            set
-            {
-                if (_selectedModFilter == value) return;
-                _selectedModFilter = value;
-                OnPropertyChanged();
-                OnPropertyChanged(nameof(IsFilterAll));
-                OnPropertyChanged(nameof(IsFilterEnabled));
-                OnPropertyChanged(nameof(IsFilterMandatory));
-                OnPropertyChanged(nameof(IsFilterDisabled));
-                FilteredMods?.Refresh();
-            }
-        }
-
-        public bool IsFilterAll
-        {
-            get => SelectedModFilter == ModFilter.All;
-            set { if (value) SelectedModFilter = ModFilter.All; }
-        }
-
-        public bool IsFilterEnabled
-        {
-            get => SelectedModFilter == ModFilter.Enabled;
-            set { if (value) SelectedModFilter = ModFilter.Enabled; }
-        }
-
-        public bool IsFilterMandatory
-        {
-            get => SelectedModFilter == ModFilter.Mandatory;
-            set { if (value) SelectedModFilter = ModFilter.Mandatory; }
-        }
-
-        public bool IsFilterDisabled
-        {
-            get => SelectedModFilter == ModFilter.Disabled;
-            set { if (value) SelectedModFilter = ModFilter.Disabled; }
-        }
-
-        public enum ModFilter { All, Enabled, Mandatory, Disabled }
-
-        private readonly ModrinthService _modrinth = new();
-
-        public ObservableCollection<ModItem> AllMods { get; } = new();
-        public ObservableCollection<ModItem> EnabledMods { get; } = new();
-        public ObservableCollection<ModItem> MandatoryMods { get; } = new();
-        public ObservableCollection<ModItem> DisabledMods { get; } = new();
-
-        public ObservableCollection<ModrinthItem> ModrinthResults { get; } = new();
-        public ObservableCollection<ModrinthVersion> ModrinthVersions { get; } = new();
-
-        private ModrinthItem? _selectedModrinthItem;
-        private int _versionLoadToken;
 
         public ModrinthItem? SelectedModrinthItem
         {
@@ -185,159 +151,69 @@ namespace MvpLauncher
                 if (value != null)
                     _ = LoadVersionsForSelectedAsync(value);
                 else
+                {
+                    _versionLoadToken++;
                     ModrinthVersions?.Clear();
+                }
             }
         }
-
-        private async Task LoadVersionsForSelectedAsync(ModrinthItem item)
-        {
-            int token = ++_versionLoadToken;
-            if (lblModrinthStatus != null)
-                lblModrinthStatus.Text = $"{item.Title} verzióinak betöltése...";
-            ModrinthVersions.Clear();
-
-            try
-            {
-                var versions = await _modrinth.GetVersionsAsync(item.ProjectId, "1.19.4", "fabric");
-                if (token != _versionLoadToken) return;
-                foreach (var v in versions) ModrinthVersions.Add(v);
-                if (lblModrinthStatus != null)
-                    lblModrinthStatus.Text = $"{item.Title}: {ModrinthVersions.Count} verzió";
-            }
-            catch (Exception ex)
-            {
-                if (token != _versionLoadToken) return;
-                if (lblModrinthStatus != null)
-                    lblModrinthStatus.Text = $"Hiba: {ex.Message}";
-            }
-        }
-
-        public ObservableCollection<MultiLaunchInstance> MultiLaunchInstances { get; } = new();
-
-        public ObservableCollection<InstanceProfile> InstanceProfiles => _settings.InstanceProfiles;
 
         public event PropertyChangedEventHandler? PropertyChanged;
 
-        private static string GetStringProperty(object obj, string propertyName)
+        public MainWindow() : this(AppSettings.Load())
         {
-            try
-            {
-                var prop = obj.GetType().GetProperty(propertyName);
-                if (prop != null)
-                {
-                    var value = prop.GetValue(obj);
-                    if (value is string s && !string.IsNullOrEmpty(s))
-                        return s;
-                }
-            }
-            catch { }
-            return "";
         }
 
-        private static bool TryRemoveAccount(object accountManager, object account)
+        public MainWindow(AppSettings settings)
         {
-            if (accountManager == null || account == null) return false;
-
-            var methodNames = new[] { "RemoveAccount", "Remove", "DeleteAccount", "Delete", "Unregister", "RemoveAccountAsync" };
-
-            foreach (var methodName in methodNames)
-            {
-                try
-                {
-                    var methods = accountManager.GetType().GetMethods();
-
-                    foreach (var method in methods)
-                    {
-                        if (method.Name != methodName) continue;
-
-                        var parameters = method.GetParameters();
-                        if (parameters.Length != 1) continue;
-
-                        var paramType = parameters[0].ParameterType;
-                        if (!paramType.IsInstanceOfType(account)) continue;
-
-                        method.Invoke(accountManager, new[] { account });
-
-                        try
-                        {
-                            var saveMethod = accountManager.GetType().GetMethod("SaveAccounts");
-                            saveMethod?.Invoke(accountManager, null);
-                        }
-                        catch { }
-
-                        return true;
-                    }
-                }
-                catch { }
-            }
-
-            return false;
-        }
-
-        public MainWindow()
-        {
-            _settings = AppSettings.Load();
-            LoadDepAliasCache();
+            _settings = settings;
 
             InitializeComponent();
+
+            // Háttér-teszt: az ablak ne jelenjen meg a taskbarban, ne lopja
+            // el a fókuszt, és ne villanjon fel a felhasználó képernyőjén.
+            // A képernyőn kívülre kerül, így láthatatlan, de lefotózható.
+            if (TestMode.Enabled)
+            {
+                ShowInTaskbar = false;
+                ShowActivated = false;
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Left = -20000;
+                Top = 0;
+            }
 
             Opacity = 0;
             IsVisibleChanged += MainWindow_IsVisibleChanged;
 
-            FilteredMods = CollectionViewSource.GetDefaultView(AllMods);
-            FilteredMods.Filter = FilterMods;
-            FilteredMods.SortDescriptions.Add(new SortDescription(nameof(ModItem.DisplayName), ListSortDirection.Ascending));
-
             DataContext = this;
 
-            string customPath = Path.Combine(
+            var customPath = TestMode.ResolveDataDirectory(Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                ".mvplauncher");
-            _minecraftPath = new MinecraftPath(customPath);
+                ".mvplauncher"));
+            _sharedBasePath = customPath;
+            _gameVersion = GameInstance.Normalize(_settings.SelectedGameVersion);
+            _settings.SelectedGameVersion = _gameVersion;
+            GameInstance.EnsureInstanceLayout(_sharedBasePath, _gameVersion);
+            _minecraftPath = GameInstance.CreateMinecraftPath(_sharedBasePath, _gameVersion);
             _modsFolder = Path.Combine(_minecraftPath.BasePath, "mods");
 
             _cacheManager = new CacheModManager(
                 Path.Combine(Path.GetTempPath(), "mvplauncher-cache"));
-
             _cacheManager.Mods.Add(new CacheMod
             {
                 FileName = "mvp.jar",
                 GitHubRepo = "Gabix-lab/Actionbar-Snapshot"
             });
-
-            _cacheManager.VersionChanged += (s, e) =>
-            {
+            _cacheManager.VersionChanged += (_, _) =>
                 _ = Dispatcher.InvokeAsync(UpdateCachedModVersion);
-            };
 
-            try
-            {
-                _loginHandler = JELoginHandlerBuilder.BuildDefault();
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[Microsoft] Init hiba: {ex.Message}");
-                _loginHandler = null;
-            }
-
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    var path = await JavaManager.FindJavaAsync();
-                    if (!string.IsNullOrEmpty(path))
-                        await Dispatcher.InvokeAsync(() => _javaPath = path);
-                }
-                catch { }
-            });
-
-            JavaManager.JavaReady += (s, path) =>
+            JavaManager.JavaReady += (_, path) =>
             {
                 if (!string.IsNullOrEmpty(path))
                     _ = Dispatcher.InvokeAsync(() => _javaPath = path);
             };
 
-            JavaManager.InstallProgress += (s, pct) =>
+            JavaManager.InstallProgress += (_, pct) =>
             {
                 _ = Dispatcher.InvokeAsync(() =>
                 {
@@ -347,7 +223,7 @@ namespace MvpLauncher
                 });
             };
 
-            JavaManager.InstallStateChanged += (s, running) =>
+            JavaManager.InstallStateChanged += (_, running) =>
             {
                 _ = Dispatcher.InvokeAsync(() =>
                 {
@@ -360,52 +236,78 @@ namespace MvpLauncher
             {
                 Interval = TimeSpan.FromMilliseconds(500)
             };
-            _searchDebounceTimer.Tick += async (s, ev) =>
+            _searchDebounceTimer.Tick += async (_, _) =>
             {
                 _searchDebounceTimer.Stop();
                 await ModrinthSearchAsync(txtModrinthSearch.Text.Trim());
             };
 
-            EnsureModsFolderExists();
-            SyncBundledModsToModsFolder();
-
             long totalRamMb = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (1024L * 1024L);
             sldRam.Maximum = Math.Max(totalRamMb, 2048);
 
-            LoadProfiles();
+            // Lightweight setup only. Java discovery, mod scanning, account
+            // enumeration and bundled-mod syncing all run after the first paint.
+            PopulateProfileCombo();
             LoadSettingsIntoUI();
+            InitializeGameVersionSelector();
             InitializeInstanceSelector();
-            _ = LoadModsAsync();
 
-            Loaded += async (s, e) =>
+            _discordAuth = _discordTokenStore.Load();
+            UpdateDiscordUi();
+            if (_discordAuth != null)
+                SetDiscordStatus("Beállítások betöltése a felhőből...");
+
+            Loaded += OnLoaded;
+            Closing += OnClosing;
+        }
+
+        private async void OnLoaded(object sender, RoutedEventArgs e)
+        {
+            try
             {
-                try
-                {
-                    App.StartupStopwatch.Stop();
-                    if (lblStartupTime != null)
-                        lblStartupTime.Text = $"Indulási idő: {App.StartupStopwatch.ElapsedMilliseconds} ms";
-                    if (lblHeaderVersion != null)
-                        lblHeaderVersion.Text = $"v{AppVersion}";
-                    if (lblAboutVersion != null)
-                        lblAboutVersion.Text = $"Verzió: {AppVersion}";
+                // Paint the main window before doing any remaining startup work.
+                // Background priority runs after the render pass.
+                await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
 
-                    JavaManager.StartBackgroundInstallIfNeeded();
+                App.StartupStopwatch.Stop();
+                if (lblStartupTime != null)
+                    lblStartupTime.Text = $"Indulási idő: {App.StartupStopwatch.ElapsedMilliseconds} ms";
+                if (lblHeaderVersion != null)
+                    lblHeaderVersion.Text = $"v{AppVersion}";
+                if (lblAboutVersion != null)
+                    lblAboutVersion.Text = $"Verzió: {AppVersion}";
 
-                    UpdateSkin();
-                    RestoreMultiLaunchFromSettings();
+                await InitializeLoginAsync();
 
-                    _ = CheckForUpdatesAsync(showPopup: false);
-                    StartUpdateTimer();
+                RestoreMultiLaunchFromSettings();
 
-                    await Task.CompletedTask;
-                }
-                catch (Exception ex)
-                {
-                    Debug.WriteLine($"[Loaded] Hiba: {ex}");
-                    if (lblStatus != null)
-                        lblStatus.Text = $"Hiba: {ex.Message}";
-                }
-            };
+                JavaManager.StartBackgroundInstallIfNeeded();
+
+                StartUpdateTimer();
+                _ = CheckForUpdatesAfterDelayAsync();
+
+                await LoadModsAsync(processDependencies: false);
+                await EnsureRequiredModsAsync();
+
+                // The cloud settings may change the selected instance profile
+                // or game version, so apply them after the initial mod scan.
+                await InitializeDiscordSyncAsync();
+
+                // Ha nincs párosítva, indításkor bekérjük. A beállítások
+                // betöltése után fut, hogy párosított esetben ne villanjon fel.
+                await ShowDiscordGateAsync();
+
+                QueueDependencyProcessing();
+
+                if (lblStatus != null && _isProcessingDeps)
+                    lblStatus.Text = "Függőségek ellenőrzése...";
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[Loaded] Hiba: {ex}");
+                if (lblStatus != null)
+                    lblStatus.Text = $"Hiba: {ex.Message}";
+            }
 
             _ = Task.Run(async () =>
             {
@@ -419,25 +321,93 @@ namespace MvpLauncher
                     Debug.WriteLine($"[CacheMod] FetchVersion hiba: {ex.Message}");
                 }
             });
+        }
 
-            Closing += (s, e) =>
+        private async Task InitializeLoginAsync()
+        {
+            try
             {
-                _isClosed = true;
-                try
+                _loginHandler = await Task.Run(() =>
                 {
-                    SaveCurrentSettings();
-                    SaveMultiLaunchToSettings();
-                    FlushPendingSave();
-                    _metadataCache.SaveIfDirty();
-                    _updateTimer?.Stop();
-                    _searchDebounceTimer?.Stop();
-                    _saveDebounceTimer?.Stop();
-                }
-                catch (Exception ex)
+                    try
+                    {
+                        return JELoginHandlerBuilder.BuildDefault();
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.WriteLine($"[Microsoft] Init hiba: {ex.Message}");
+                        return null;
+                    }
+                });
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[Microsoft] Init hiba: {ex.Message}");
+                _loginHandler = null;
+            }
+
+            LoadProfiles();
+        }
+
+        private async Task EnsureRequiredModsAsync()
+        {
+            var installed = false;
+            try
+            {
+                var progress = new Progress<string>(message =>
                 {
-                    Debug.WriteLine($"[Closing] Hiba: {ex.Message}");
-                }
-            };
+                    if (message.EndsWith("már telepítve", StringComparison.Ordinal)) return;
+                    if (lblStatus != null) lblStatus.Text = message;
+                });
+
+                installed = await AutoModInstaller.EnsureRequiredModsAsync(
+                    _modsFolder, _gameVersion, progress);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[AutoMod] Hiba: {ex.Message}");
+            }
+
+            // Only reload when a required mod was actually downloaded, so the
+            // mod list and its scroll position stay untouched on normal starts.
+            if (installed && !_isClosed)
+                await LoadModsAsync(processDependencies: false);
+        }
+
+        private async Task CheckForUpdatesAfterDelayAsync()
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2.5));
+                if (_isClosed) return;
+
+                await CheckForUpdatesAsync(showPopup: false);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[Velopack] Késleltetett ellenőrzés hiba: {ex.Message}");
+            }
+        }
+
+        private void OnClosing(object? sender, CancelEventArgs e)
+        {
+            _isClosed = true;
+            try
+            {
+                SaveCurrentSettings();
+                SaveMultiLaunchToSettings();
+                FlushPendingSave();
+                FlushPendingDiscordPush();
+                _metadataCache.SaveIfDirty();
+                _updateTimer?.Stop();
+                _searchDebounceTimer?.Stop();
+                _saveDebounceTimer?.Stop();
+                _discordSyncDebounceTimer?.Stop();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[Closing] Hiba: {ex.Message}");
+            }
         }
 
         private void MainWindow_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
@@ -458,31 +428,34 @@ namespace MvpLauncher
         {
             if (_isClosed) { _settings.Save(); return; }
 
-            _saveDebounceTimer?.Stop();
-            _saveDebounceTimer = new System.Windows.Threading.DispatcherTimer
+            if (_saveDebounceTimer == null)
             {
-                Interval = TimeSpan.FromMilliseconds(400)
-            };
-            _saveDebounceTimer.Tick += (s, e) =>
-            {
-                _saveDebounceTimer?.Stop();
-                _saveDebounceTimer = null;
-                try { _settings.Save(); } catch { }
-            };
+                _saveDebounceTimer = new System.Windows.Threading.DispatcherTimer
+                {
+                    Interval = TimeSpan.FromMilliseconds(400)
+                };
+                _saveDebounceTimer.Tick += (_, _) =>
+                {
+                    _saveDebounceTimer?.Stop();
+                    try { _settings.Save(); } catch { }
+                };
+            }
+
+            _saveDebounceTimer.Stop();
             _saveDebounceTimer.Start();
+
+            ScheduleDiscordSettingsSync();
         }
 
         private void FlushPendingSave()
         {
             _saveDebounceTimer?.Stop();
-            _saveDebounceTimer = null;
             _settings.Save();
         }
 
         private void SetProgress(double pct, bool smooth = true)
         {
-            if (pct < 0) pct = 0;
-            if (pct > 100) pct = 100;
+            pct = Math.Clamp(pct, 0, 100);
 
             if (lblPercent != null)
                 lblPercent.Text = $"{(int)pct}%";
@@ -515,54 +488,63 @@ namespace MvpLauncher
 
         private async Task ShowOnlyAsync(UIElement target)
         {
-            if (_viewTransitioning) return;
+            // Latest request wins: a new navigation while a fade is in flight
+            // supersedes the older one instead of being silently ignored.
+            var token = ++_viewTransitionToken;
             var previous = GetVisibleView();
             if (previous == target) return;
 
-            _viewTransitioning = true;
-            try
+            if (previous != null)
             {
-                if (previous != null)
+                var tcs = new TaskCompletionSource();
+                var fadeOut = new DoubleAnimation
                 {
-                    var tcs = new TaskCompletionSource();
-                    var fadeOut = new DoubleAnimation
-                    {
-                        To = 0,
-                        Duration = TimeSpan.FromMilliseconds(130),
-                        EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
-                    };
-                    fadeOut.Completed += (s, e) => tcs.TrySetResult();
-                    previous.BeginAnimation(OpacityProperty, fadeOut);
-                    await Task.WhenAny(tcs.Task, Task.Delay(200));
-                    previous.Visibility = Visibility.Collapsed;
-                    previous.BeginAnimation(OpacityProperty, null);
-                    previous.Opacity = 1;
-                }
-
-                target.Opacity = 0;
-                var translate = new TranslateTransform(0, 14);
-                target.RenderTransform = translate;
-                target.Visibility = Visibility.Visible;
-
-                target.BeginAnimation(OpacityProperty, new DoubleAnimation
-                {
-                    From = 0,
-                    To = 1,
-                    Duration = TimeSpan.FromMilliseconds(240),
-                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-                });
-                translate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation
-                {
-                    From = 14,
                     To = 0,
-                    Duration = TimeSpan.FromMilliseconds(280),
-                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-                });
+                    Duration = TimeSpan.FromMilliseconds(90),
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
+                };
+                fadeOut.Completed += (_, _) => tcs.TrySetResult();
+                previous.BeginAnimation(OpacityProperty, fadeOut);
+                await Task.WhenAny(tcs.Task, Task.Delay(140));
+
+                if (token != _viewTransitionToken) return;
+
+                previous.Visibility = Visibility.Collapsed;
+                previous.BeginAnimation(OpacityProperty, null);
+                previous.Opacity = 1;
             }
-            finally
+
+            if (token != _viewTransitionToken) return;
+
+            target.Opacity = 0;
+
+            var translate = target.RenderTransform as TranslateTransform;
+            if (translate == null)
             {
-                _viewTransitioning = false;
+                translate = new TranslateTransform(0, 12);
+                target.RenderTransform = translate;
             }
+            else
+            {
+                translate.Y = 12;
+            }
+
+            target.Visibility = Visibility.Visible;
+
+            target.BeginAnimation(OpacityProperty, new DoubleAnimation
+            {
+                From = 0,
+                To = 1,
+                Duration = TimeSpan.FromMilliseconds(150),
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            });
+            translate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation
+            {
+                From = 12,
+                To = 0,
+                Duration = TimeSpan.FromMilliseconds(180),
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            });
         }
 
         private void UpdateCachedModVersion()
@@ -572,47 +554,18 @@ namespace MvpLauncher
                 cacheItem.Version = _cacheManager.CurrentVersion;
         }
 
-        private bool FilterMods(object obj)
-        {
-            if (obj is not ModItem mod) return false;
+        private string GetFabricMarkerPath() =>
+            Path.Combine(_minecraftPath.BasePath, "fabric-version.marker");
 
-            if (!string.IsNullOrWhiteSpace(_searchText))
-            {
-                if (!mod.DisplayName.Contains(_searchText, StringComparison.OrdinalIgnoreCase))
-                    return false;
-            }
-
-            switch (_selectedModFilter)
-            {
-                case ModFilter.Enabled:
-                    return mod.IsEnabled && !mod.IsLocked && !mod.IsFromCache;
-                case ModFilter.Mandatory:
-                    return mod.IsLocked || mod.IsFromCache;
-                case ModFilter.Disabled:
-                    return !mod.IsEnabled && !mod.IsLocked && !mod.IsFromCache;
-                default:
-                    return true;
-            }
-        }
-
-        private string GetFabricMarkerPath()
-        {
-            string basePath = _minecraftPath.BasePath ?? "";
-            return Path.Combine(basePath, "fabric-version.marker");
-        }
-
-        private string GetAssetsMarkerPath()
-        {
-            string basePath = _minecraftPath.BasePath ?? "";
-            return Path.Combine(basePath, "assets-checked.marker");
-        }
+        private string GetAssetsMarkerPath() =>
+            Path.Combine(_minecraftPath.BasePath, "assets-checked.marker");
 
         private async Task<string> GetOrInstallFabricVersionAsync()
         {
             if (!string.IsNullOrEmpty(_cachedFabricVersionName))
-                return _cachedFabricVersionName!;
+                return _cachedFabricVersionName;
 
-            string markerPath = GetFabricMarkerPath();
+            var markerPath = GetFabricMarkerPath();
 
             try
             {
@@ -621,8 +574,7 @@ namespace MvpLauncher
                     var cached = File.ReadAllText(markerPath).Trim();
                     if (!string.IsNullOrEmpty(cached))
                     {
-                        string versionsBase = _minecraftPath.BasePath ?? "";
-                        var versionsDir = Path.Combine(versionsBase, "versions", cached);
+                        var versionsDir = Path.Combine(_minecraftPath.Versions, cached);
                         if (Directory.Exists(versionsDir))
                         {
                             _cachedFabricVersionName = cached;
@@ -634,11 +586,11 @@ namespace MvpLauncher
             catch { }
 
             var fabricInstaller = new FabricInstaller(HttpClients.Shared);
-            var versionName = await fabricInstaller.Install("1.19.4", _minecraftPath);
+            var versionName = await fabricInstaller.Install(_gameVersion, _minecraftPath);
 
             try
             {
-                string? dir = Path.GetDirectoryName(markerPath);
+                var dir = Path.GetDirectoryName(markerPath);
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
                 File.WriteAllText(markerPath, versionName);
             }
@@ -653,8 +605,7 @@ namespace MvpLauncher
             if (string.Equals(_cachedAssetsVersionName, versionName, StringComparison.OrdinalIgnoreCase))
                 return true;
 
-            string markerPath = GetAssetsMarkerPath();
-
+            var markerPath = GetAssetsMarkerPath();
             try
             {
                 if (File.Exists(markerPath))
@@ -675,33 +626,133 @@ namespace MvpLauncher
         private void MarkAssetsChecked(string versionName)
         {
             _cachedAssetsVersionName = versionName;
-            string markerPath = GetAssetsMarkerPath();
-
+            var markerPath = GetAssetsMarkerPath();
             try
             {
-                string? dir = Path.GetDirectoryName(markerPath);
+                var dir = Path.GetDirectoryName(markerPath);
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
                 File.WriteAllText(markerPath, versionName);
             }
             catch { }
         }
 
+        private void InitializeGameVersionSelector()
+        {
+            _isLoadingGameVersion = true;
+            try
+            {
+                cmbGameVersion.Items.Clear();
+                foreach (var version in GameInstance.SupportedGameVersions)
+                    cmbGameVersion.Items.Add(version);
+
+                cmbGameVersion.SelectedItem = _gameVersion;
+                if (cmbGameVersion.SelectedIndex < 0 && cmbGameVersion.Items.Count > 0)
+                    cmbGameVersion.SelectedIndex = 0;
+            }
+            finally
+            {
+                _isLoadingGameVersion = false;
+            }
+
+            UpdateGameVersionLabels();
+        }
+
+        private void UpdateGameVersionLabels()
+        {
+            var text = $"{_gameVersion} Fabric";
+
+            if (lblHeaderGameVersion != null)
+                lblHeaderGameVersion.Text = text;
+
+            if (lblGameVersionDisplay != null)
+                lblGameVersionDisplay.Text = text;
+        }
+
+        private async void CmbGameVersion_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || _isLoadingGameVersion) return;
+            if (cmbGameVersion.SelectedItem is not string selectedVersion) return;
+
+            var normalized = GameInstance.Normalize(selectedVersion);
+            if (string.Equals(normalized, _gameVersion, StringComparison.OrdinalIgnoreCase))
+                return;
+
+            await SwitchGameVersionAsync(normalized);
+        }
+
+        private async Task SwitchGameVersionAsync(string gameVersion)
+        {
+            var normalized = GameInstance.Normalize(gameVersion);
+            if (string.Equals(normalized, _gameVersion, StringComparison.OrdinalIgnoreCase))
+                return;
+
+            // Persist the current version's enabled mods before the mods folder
+            // changes to the new instance.
+            SyncCurrentInstanceFromMods();
+
+            _settings.SelectedGameVersion = normalized;
+            ScheduleSave();
+
+            _gameVersion = normalized;
+            GameInstance.EnsureInstanceLayout(_sharedBasePath, _gameVersion);
+            _minecraftPath = GameInstance.CreateMinecraftPath(_sharedBasePath, _gameVersion);
+            _modsFolder = Path.Combine(_minecraftPath.BasePath, "mods");
+
+            // Fabric loader and asset markers are version specific.
+            _cachedFabricVersionName = null;
+            _cachedAssetsVersionName = null;
+
+            // Dependency failures and Modrinth search results belong to the
+            // previously selected game version.
+            _failedDependencyAttempts.Clear();
+            _modrinthSearchToken++;
+            ModrinthResults.Clear();
+            SelectedModrinthItem = null;
+
+            UpdateGameVersionLabels();
+            UpdateCurrentInstanceLabel();
+
+            if (cmbGameVersion.SelectedItem is not string currentSelection ||
+                !string.Equals(currentSelection, _gameVersion, StringComparison.Ordinal))
+            {
+                _isLoadingGameVersion = true;
+                try { cmbGameVersion.SelectedItem = _gameVersion; }
+                finally { _isLoadingGameVersion = false; }
+            }
+
+            if (lblStatus != null)
+                lblStatus.Text = $"Váltás: {_gameVersion}...";
+
+            SetUIEnabled(false);
+            try
+            {
+                await LoadModsAsync(processDependencies: false);
+                await EnsureRequiredModsAsync();
+                QueueDependencyProcessing();
+
+                if (lblStatus != null && !_isClosed)
+                    lblStatus.Text = $"Aktív verzió: {_gameVersion}";
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[GameVersion] Váltási hiba: {ex}");
+                if (lblStatus != null)
+                    lblStatus.Text = $"Hiba a verzióváltás közben: {ex.Message}";
+            }
+            finally
+            {
+                SetUIEnabled(true);
+            }
+        }
+
         private void InitializeInstanceSelector()
         {
-            // The real profile setup happens after the mods are loaded, because
-            // EnsureDefaultInstances() seeds new profiles from the enabled mods.
             _isLoadingInstanceSelector = true;
             cmbInstanceSelector.SelectedIndex =
                 _settings.SelectedInstanceProfile == MultiInstanceName ? 1 : 0;
             _isLoadingInstanceSelector = false;
 
-            if (lblCurrentInstance != null)
-            {
-                lblCurrentInstance.Text =
-                    _settings.SelectedInstanceProfile == MultiInstanceName
-                        ? "Multi Launch"
-                        : "Single Launch";
-            }
+            UpdateCurrentInstanceLabel();
         }
 
         private void EnsureDefaultInstances()
@@ -719,20 +770,16 @@ namespace MvpLauncher
 
             if (!_settings.InstanceProfiles.Any(p => p.Name == SingleInstanceName))
             {
-                _settings.InstanceProfiles.Add(new InstanceProfile
-                {
-                    Name = SingleInstanceName,
-                    EnabledMods = new List<string>(currentEnabled)
-                });
+                var newProfile = new InstanceProfile { Name = SingleInstanceName };
+                SetVersionEnabledMods(newProfile, _gameVersion, new List<string>(currentEnabled));
+                _settings.InstanceProfiles.Add(newProfile);
             }
 
             if (!_settings.InstanceProfiles.Any(p => p.Name == MultiInstanceName))
             {
-                _settings.InstanceProfiles.Add(new InstanceProfile
-                {
-                    Name = MultiInstanceName,
-                    EnabledMods = new List<string>(currentEnabled)
-                });
+                var newProfile = new InstanceProfile { Name = MultiInstanceName };
+                SetVersionEnabledMods(newProfile, _gameVersion, new List<string>(currentEnabled));
+                _settings.InstanceProfiles.Add(newProfile);
             }
 
             if (_settings.SelectedInstanceProfile != SingleInstanceName &&
@@ -741,7 +788,7 @@ namespace MvpLauncher
                 _settings.SelectedInstanceProfile = SingleInstanceName;
             }
 
-            _settings.Save();
+            ScheduleSave();
 
             _isLoadingInstanceSelector = true;
             cmbInstanceSelector.SelectedIndex =
@@ -759,9 +806,11 @@ namespace MvpLauncher
         {
             if (lblCurrentInstance != null)
             {
-                lblCurrentInstance.Text = _settings.SelectedInstanceProfile == MultiInstanceName
+                var instanceName = _settings.SelectedInstanceProfile == MultiInstanceName
                     ? "Multi Launch"
                     : "Single Launch";
+
+                lblCurrentInstance.Text = $"{instanceName} · {_gameVersion}";
             }
         }
 
@@ -769,18 +818,16 @@ namespace MvpLauncher
         {
             if (_settings.SelectedInstanceProfile == instanceName) return;
 
-            var profile = _settings.InstanceProfiles
-                .FirstOrDefault(p => p.Name == instanceName);
+            var profile = _settings.InstanceProfiles.FirstOrDefault(p => p.Name == instanceName);
             if (profile == null) return;
 
             SyncCurrentInstanceFromMods();
 
             _settings.SelectedInstanceProfile = instanceName;
-            _settings.Save();
+            ScheduleSave();
 
             _isLoadingInstanceSelector = true;
-            cmbInstanceSelector.SelectedIndex =
-                instanceName == MultiInstanceName ? 1 : 0;
+            cmbInstanceSelector.SelectedIndex = instanceName == MultiInstanceName ? 1 : 0;
             _isLoadingInstanceSelector = false;
 
             UpdateCurrentInstanceLabel();
@@ -794,24 +841,55 @@ namespace MvpLauncher
             if (cmbInstanceSelector.SelectedItem is not ComboBoxItem item) return;
             if (item.Tag is not string tag) return;
 
-            string newProfileName = tag == "Multi" ? MultiInstanceName : SingleInstanceName;
-
+            var newProfileName = tag == "Multi" ? MultiInstanceName : SingleInstanceName;
             if (_settings.SelectedInstanceProfile == newProfileName) return;
 
             SyncCurrentInstanceFromMods();
 
             _settings.SelectedInstanceProfile = newProfileName;
-            _settings.Save();
+            ScheduleSave();
 
             UpdateCurrentInstanceLabel();
 
-            var profile = _settings.InstanceProfiles
-                .FirstOrDefault(p => p.Name == newProfileName);
-            if (profile != null)
+            var profile = _settings.InstanceProfiles.FirstOrDefault(p => p.Name == newProfileName);
+            if (profile == null) return;
+
+            ApplyInstanceProfile(profile);
+            QueueDependencyProcessing();
+        }
+
+        private static List<string> GetVersionEnabledMods(InstanceProfile profile, string gameVersion)
+        {
+            profile.EnabledModsByVersion ??= new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+
+            if (profile.EnabledModsByVersion.TryGetValue(gameVersion, out var mods) && mods != null)
+                return mods;
+
+            // Profiles created before version instances existed only have the
+            // flat list, which belongs to the default game version.
+            if (string.Equals(gameVersion, GameInstance.DefaultGameVersion, StringComparison.OrdinalIgnoreCase))
             {
-                ApplyInstanceProfile(profile);
-                QueueDependencyProcessing();
+                mods = profile.EnabledMods ?? new List<string>();
             }
+            else
+            {
+                mods = new List<string>();
+            }
+
+            profile.EnabledModsByVersion[gameVersion] = mods;
+            return mods;
+        }
+
+        private static void SetVersionEnabledMods(
+            InstanceProfile profile,
+            string gameVersion,
+            List<string> mods)
+        {
+            profile.EnabledModsByVersion ??= new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            profile.EnabledModsByVersion[gameVersion] = mods;
+
+            if (string.Equals(gameVersion, GameInstance.DefaultGameVersion, StringComparison.OrdinalIgnoreCase))
+                profile.EnabledMods = mods;
         }
 
         private void ApplyInstanceProfile(InstanceProfile profile)
@@ -822,7 +900,7 @@ namespace MvpLauncher
             try
             {
                 var enabledSet = new HashSet<string>(
-                    profile.EnabledMods ?? new List<string>(),
+                    GetVersionEnabledMods(profile, _gameVersion),
                     StringComparer.OrdinalIgnoreCase);
 
                 foreach (var mod in AllMods)
@@ -831,7 +909,7 @@ namespace MvpLauncher
                     if (enabledSet.Contains(mod.DisplayName)) continue;
                     if (!mod.IsEnabled) continue;
 
-                    bool wasLocked = mod.IsLocked;
+                    var wasLocked = mod.IsLocked;
                     mod.IsLocked = false;
                     mod.IsEnabled = false;
                     mod.IsLocked = wasLocked;
@@ -852,8 +930,6 @@ namespace MvpLauncher
                         mod.IsEnabled = true;
                     }
 
-                    // Even an already enabled mod can have disabled or missing
-                    // transitive dependencies, so always walk the chain.
                     resolver.EnableRequiredDependencies(mod, new HashSet<ModItem>());
                 }
 
@@ -866,29 +942,25 @@ namespace MvpLauncher
                 _applyingInstance = false;
             }
 
-            // Store the dependencies that were enabled automatically as part of
-            // this instance profile, so switching instances keeps both profiles
-            // self-consistent.
             SyncCurrentInstanceFromMods();
         }
 
         private void SyncCurrentInstanceFromMods()
         {
             if (_applyingInstance) return;
-
-            // Before LoadModsAsync finishes there is no reliable state to save.
-            // Without this guard the constructor's preliminary profile apply
-            // would overwrite the stored profile with an empty mod list.
             if (AllMods.Count == 0) return;
 
             var profile = _settings.InstanceProfiles
                 .FirstOrDefault(p => p.Name == _settings.SelectedInstanceProfile);
             if (profile == null) return;
 
-            profile.EnabledMods = AllMods
-                .Where(m => m.IsEnabled && !m.IsMandatory && !m.IsFromCache)
-                .Select(m => m.DisplayName)
-                .ToList();
+            SetVersionEnabledMods(
+                profile,
+                _gameVersion,
+                AllMods
+                    .Where(m => m.IsEnabled && !m.IsMandatory && !m.IsFromCache)
+                    .Select(m => m.DisplayName)
+                    .ToList());
 
             ScheduleSave();
         }
@@ -899,14 +971,14 @@ namespace MvpLauncher
                 .FirstOrDefault(p => p.Name == _settings.SelectedInstanceProfile);
             if (profile == null) return;
 
-            profile.EnabledMods ??= new List<string>();
+            var enabledMods = GetVersionEnabledMods(profile, _gameVersion);
 
             foreach (var name in modNames)
             {
-                if (!profile.EnabledMods.Any(n =>
+                if (!enabledMods.Any(n =>
                     string.Equals(n, name, StringComparison.OrdinalIgnoreCase)))
                 {
-                    profile.EnabledMods.Add(name);
+                    enabledMods.Add(name);
                 }
             }
 
@@ -927,7 +999,7 @@ namespace MvpLauncher
         {
             try
             {
-                string bundledPath = Path.Combine(
+                var bundledPath = Path.Combine(
                     AppDomain.CurrentDomain.BaseDirectory,
                     "BundledMods");
 
@@ -935,9 +1007,9 @@ namespace MvpLauncher
 
                 foreach (var bundledFile in Directory.GetFiles(bundledPath, "*.jar"))
                 {
-                    string fileName = Path.GetFileName(bundledFile);
-                    string destEnabled = Path.Combine(_modsFolder, fileName);
-                    string destDisabled = destEnabled + ".disabled";
+                    var fileName = Path.GetFileName(bundledFile);
+                    var destEnabled = Path.Combine(_modsFolder, fileName);
+                    var destDisabled = destEnabled + ".disabled";
 
                     if (File.Exists(destEnabled) || File.Exists(destDisabled))
                         continue;
@@ -948,68 +1020,55 @@ namespace MvpLauncher
             catch { }
         }
 
-        private async Task LoadModsAsync()
+        private async Task<List<ModItem>> LoadModItemsFromDiskAsync()
+        {
+            return await Task.Run(() =>
+            {
+                EnsureModsFolderExists();
+                SyncBundledModsToModsFolder();
+                LoadDepAliasCache();
+                _metadataCache.Preload();
+                return LoadModItems();
+            });
+        }
+
+        private async Task ApplyLoadedModsAsync(List<ModItem> items)
+        {
+            foreach (var mod in AllMods)
+                mod.PropertyChanged -= OnModPropertyChanged;
+
+            var all = new List<ModItem>(items);
+            var cacheItem = _cacheManager.GetCacheModItem();
+            if (cacheItem != null) all.Add(cacheItem);
+
+            // One reset notification instead of one layout pass per mod.
+            AllMods.ReplaceAll(all);
+
+            foreach (var mod in AllMods)
+                mod.PropertyChanged += OnModPropertyChanged;
+
+            var names = items.Select(i => i.DisplayName).ToList();
+            await Task.Run(() =>
+            {
+                _metadataCache.PruneMissing(names);
+                _metadataCache.SaveIfDirty();
+            });
+        }
+
+        private async Task LoadModsAsync(bool processDependencies = true)
         {
             await _modLoadLock.WaitAsync();
             try
             {
-                foreach (var mod in AllMods)
-                    mod.PropertyChanged -= OnModPropertyChanged;
-
-                AllMods.Clear();
-
-                var fileList = new List<(string path, bool enabled)>();
-                if (Directory.Exists(_modsFolder))
-                {
-                    foreach (var path in Directory.GetFiles(_modsFolder, "*.jar"))
-                        fileList.Add((path, true));
-                    foreach (var path in Directory.GetFiles(_modsFolder, "*.jar.disabled"))
-                        fileList.Add((path, false));
-                }
-
-                var items = await Task.Run(() =>
-                {
-                    var result = new List<ModItem>(fileList.Count);
-                    foreach (var (path, enabled) in fileList)
-                    {
-                        try
-                        {
-                            var item = CreateModItemFromFile(path, enabled);
-                            if (item != null) result.Add(item);
-                        }
-                        catch (Exception ex)
-                        {
-                            Debug.WriteLine($"[LoadMods] {ex.Message}");
-                        }
-                    }
-                    return result;
-                });
-
-                foreach (var item in items)
-                    AllMods.Add(item);
-
-                var cacheItem = _cacheManager.GetCacheModItem();
-                if (cacheItem != null) AllMods.Add(cacheItem);
-
-                foreach (var mod in AllMods)
-                    mod.PropertyChanged += OnModPropertyChanged;
-
-                _metadataCache.PruneMissing(items.Select(i => i.DisplayName));
-                _metadataCache.SaveIfDirty();
+                var items = await LoadModItemsFromDiskAsync();
+                await ApplyLoadedModsAsync(items);
 
                 BuildDependencyGraph();
                 RefreshModCategories();
-
-                // Profiles are created/updated only after the mod state is known,
-                // otherwise a fresh install would persist empty profiles and
-                // disable every installed mod on the first load.
                 EnsureDefaultInstances();
 
-                FilteredMods?.Refresh();
-
-                // Detect and install dependencies of the mods enabled in the
-                // current instance profile. This runs in the background.
-                QueueDependencyProcessing();
+                if (processDependencies)
+                    QueueDependencyProcessing();
             }
             finally
             {
@@ -1017,14 +1076,98 @@ namespace MvpLauncher
             }
         }
 
+        private async Task ReloadModsForDependencyAsync()
+        {
+            await _modLoadLock.WaitAsync();
+            try
+            {
+                var items = await LoadModItemsFromDiskAsync();
+                await ApplyLoadedModsAsync(items);
+
+                BuildDependencyGraph();
+                RefreshModCategories();
+
+                var profile = _settings.InstanceProfiles
+                    .FirstOrDefault(p => p.Name == _settings.SelectedInstanceProfile);
+                if (profile != null)
+                {
+                    var enabledSet = new HashSet<string>(
+                        GetVersionEnabledMods(profile, _gameVersion),
+                        StringComparer.OrdinalIgnoreCase);
+
+                    _applyingInstance = true;
+                    _isUpdatingMods = true;
+                    try
+                    {
+                        foreach (var mod in AllMods)
+                        {
+                            if (mod.IsMandatory || mod.IsFromCache) continue;
+                            var shouldBeEnabled = enabledSet.Contains(mod.DisplayName);
+                            if (mod.IsEnabled != shouldBeEnabled)
+                                mod.IsEnabled = shouldBeEnabled;
+                        }
+                    }
+                    finally
+                    {
+                        _isUpdatingMods = false;
+                        _applyingInstance = false;
+                    }
+                }
+            }
+            finally
+            {
+                _modLoadLock.Release();
+            }
+        }
+
+        private List<ModItem> LoadModItems()
+        {
+            var result = new List<ModItem>();
+
+            if (!Directory.Exists(_modsFolder)) return result;
+
+            var files = new List<(string Path, bool Enabled)>();
+            foreach (var path in Directory.GetFiles(_modsFolder, "*.jar"))
+                files.Add((path, true));
+            foreach (var path in Directory.GetFiles(_modsFolder, "*.jar.disabled"))
+                files.Add((path, false));
+
+            if (files.Count == 0) return result;
+
+            var items = new ModItem?[files.Count];
+
+            Parallel.For(
+                0,
+                files.Count,
+                new ParallelOptions { MaxDegreeOfParallelism = 4 },
+                i =>
+                {
+                    try
+                    {
+                        items[i] = CreateModItemFromFile(files[i].Path, files[i].Enabled);
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.WriteLine($"[LoadMods] {ex.Message}");
+                    }
+                });
+
+            foreach (var item in items)
+            {
+                if (item != null) result.Add(item);
+            }
+
+            return result;
+        }
+
         private ModItem? CreateModItemFromFile(string path, bool enabled)
         {
-            string fileName = Path.GetFileName(path);
-            string actualBase = enabled
+            var fileName = Path.GetFileName(path);
+            var actualBase = enabled
                 ? fileName
                 : fileName.Substring(0, fileName.Length - ".disabled".Length);
 
-            string fullPath = Path.Combine(_modsFolder, actualBase);
+            var fullPath = Path.Combine(_modsFolder, actualBase);
 
             var modItem = new ModItem
             {
@@ -1034,7 +1177,7 @@ namespace MvpLauncher
                 IsEnabled = enabled
             };
 
-            bool isMandatory =
+            var isMandatory =
                 actualBase.StartsWith("fabric-api-", StringComparison.OrdinalIgnoreCase) ||
                 actualBase.StartsWith("satin-", StringComparison.OrdinalIgnoreCase);
 
@@ -1047,7 +1190,7 @@ namespace MvpLauncher
                 {
                     try
                     {
-                        string disabledPath = fullPath + ".disabled";
+                        var disabledPath = fullPath + ".disabled";
                         if (File.Exists(disabledPath))
                         {
                             File.Move(disabledPath, fullPath, overwrite: true);
@@ -1061,7 +1204,7 @@ namespace MvpLauncher
             var targetPath = File.Exists(fullPath) ? fullPath : path;
             var fi = new FileInfo(targetPath);
 
-            FabricModInfo? info = null;
+            FabricModInfo? info;
             if (!_metadataCache.TryGet(actualBase, fi, out var cachedInfo))
             {
                 info = FabricMetadataReader.Read(targetPath);
@@ -1094,7 +1237,7 @@ namespace MvpLauncher
                     {
                         try
                         {
-                            string disabledPath = fullPath + ".disabled";
+                            var disabledPath = fullPath + ".disabled";
                             if (File.Exists(disabledPath))
                             {
                                 File.Move(disabledPath, fullPath, overwrite: true);
@@ -1150,7 +1293,6 @@ namespace MvpLauncher
                     mod.IsLocked = false;
                     mod.LockReason = null;
                 }
-                FilteredMods?.Refresh();
                 return;
             }
 
@@ -1195,13 +1337,18 @@ namespace MvpLauncher
                     mod.LockReason = null;
                 }
             }
-            FilteredMods?.Refresh();
         }
 
         private void RefreshModCategories()
         {
-            Dispatcher.BeginInvoke(new Action(DoRefreshModCategories),
-                System.Windows.Threading.DispatcherPriority.Normal);
+            if (_refreshCategoriesQueued) return;
+
+            _refreshCategoriesQueued = true;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                _refreshCategoriesQueued = false;
+                DoRefreshModCategories();
+            }), System.Windows.Threading.DispatcherPriority.Background);
         }
 
         private void DoRefreshModCategories()
@@ -1223,18 +1370,28 @@ namespace MvpLauncher
 
         private static void SyncCollection(ObservableCollection<ModItem> target, List<ModItem> desired)
         {
-            for (int i = target.Count - 1; i >= 0; i--)
+            if (target.Count == 0)
             {
-                if (!desired.Contains(target[i]))
+                if (target is ObservableRangeCollection<ModItem> range)
+                    range.AddRange(desired);
+                else
+                    foreach (var item in desired) target.Add(item);
+                return;
+            }
+
+            var desiredSet = new HashSet<ModItem>(desired);
+            for (var i = target.Count - 1; i >= 0; i--)
+            {
+                if (!desiredSet.Contains(target[i]))
                     target.RemoveAt(i);
             }
 
-            for (int i = 0; i < desired.Count; i++)
+            for (var i = 0; i < desired.Count; i++)
             {
                 if (i < target.Count && ReferenceEquals(target[i], desired[i]))
                     continue;
 
-                int existing = target.IndexOf(desired[i]);
+                var existing = target.IndexOf(desired[i]);
                 if (existing >= 0)
                     target.Move(existing, i);
                 else
@@ -1250,9 +1407,10 @@ namespace MvpLauncher
             _isUpdatingMods = true;
             try
             {
-                if (sender is ModItem mod && mod.IsEnabled)
+                if (sender is ModItem { IsEnabled: true } mod)
                 {
-                    EnableDependenciesRecursive(mod, new HashSet<ModItem>());
+                    var resolver = new ModDependencyResolver(AllMods);
+                    resolver.EnableRequiredDependencies(mod, new HashSet<ModItem>());
                     QueueDependencyProcessing();
                 }
 
@@ -1288,7 +1446,7 @@ namespace MvpLauncher
                 return;
             }
 
-            if (!mod.TryToggleEnabled(out string? error))
+            if (!mod.TryToggleEnabled(out var error))
             {
                 cb.IsChecked = mod.IsEnabled;
 
@@ -1300,14 +1458,7 @@ namespace MvpLauncher
                     if (lblStatus != null)
                         lblStatus.Text = "A mod állapotát nem sikerült megváltoztatni.";
                 }
-                return;
             }
-        }
-
-        private void EnableDependenciesRecursive(ModItem mod, HashSet<ModItem> visited)
-        {
-            var resolver = new ModDependencyResolver(AllMods);
-            resolver.EnableRequiredDependencies(mod, visited);
         }
 
         private string GetDepAliasCachePath() =>
@@ -1323,8 +1474,7 @@ namespace MvpLauncher
                 var path = GetDepAliasCachePath();
                 if (!File.Exists(path)) return;
 
-                var json = File.ReadAllText(path);
-                var d = JsonSerializer.Deserialize<Dictionary<string, string>>(json);
+                var d = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path));
                 if (d == null) return;
 
                 foreach (var kv in d)
@@ -1356,15 +1506,15 @@ namespace MvpLauncher
             if (string.IsNullOrEmpty(a)) return b?.Length ?? 0;
             if (string.IsNullOrEmpty(b)) return a.Length;
 
-            int[,] d = new int[a.Length + 1, b.Length + 1];
-            for (int i = 0; i <= a.Length; i++) d[i, 0] = i;
-            for (int j = 0; j <= b.Length; j++) d[0, j] = j;
+            var d = new int[a.Length + 1, b.Length + 1];
+            for (var i = 0; i <= a.Length; i++) d[i, 0] = i;
+            for (var j = 0; j <= b.Length; j++) d[0, j] = j;
 
-            for (int i = 1; i <= a.Length; i++)
+            for (var i = 1; i <= a.Length; i++)
             {
-                for (int j = 1; j <= b.Length; j++)
+                for (var j = 1; j <= b.Length; j++)
                 {
-                    int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+                    var cost = a[i - 1] == b[j - 1] ? 0 : 1;
                     d[i, j] = Math.Min(
                         Math.Min(d[i - 1, j] + 1, d[i, j - 1] + 1),
                         d[i - 1, j - 1] + cost);
@@ -1416,12 +1566,18 @@ namespace MvpLauncher
         {
             const int maxIterations = 6;
 
+            var processingGameVersion = _gameVersion;
             var downloadedCount = 0;
             var unresolved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var attempted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            for (int iteration = 0; iteration < maxIterations; iteration++)
+            for (var iteration = 0; iteration < maxIterations; iteration++)
             {
+                // The user switched versions while dependencies were being
+                // processed. The new instance gets its own processing run.
+                if (!string.Equals(processingGameVersion, _gameVersion, StringComparison.OrdinalIgnoreCase))
+                    return;
+
                 var resolver = new ModDependencyResolver(AllMods);
                 var missing = resolver.GetMissingDependencies();
 
@@ -1448,6 +1604,9 @@ namespace MvpLauncher
 
                 foreach (var dependencyId in retryable)
                 {
+                    if (!string.Equals(processingGameVersion, _gameVersion, StringComparison.OrdinalIgnoreCase))
+                        return;
+
                     attempted.Add(dependencyId);
                     var file = await DownloadDependencyAsync(dependencyId);
                     if (!string.IsNullOrEmpty(file))
@@ -1463,15 +1622,17 @@ namespace MvpLauncher
                     }
                 }
 
+                if (!string.Equals(processingGameVersion, _gameVersion, StringComparison.OrdinalIgnoreCase))
+                    return;
+
                 var uniqueFiles = downloadedFiles
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList();
 
-                if (uniqueFiles.Count == 0)
-                    break;
+                if (uniqueFiles.Count == 0) break;
 
                 AddModsToCurrentInstance(uniqueFiles);
-                await LoadModsAsync();
+                await ReloadModsForDependencyAsync();
 
                 if (lblStatus != null)
                     lblStatus.Text = $"{uniqueFiles.Count} függőség letöltve.";
@@ -1518,10 +1679,9 @@ namespace MvpLauncher
             return list.Count > 8 ? $"{text} (+{list.Count - 8})" : text;
         }
 
-        private async Task<ModrinthProject?> ResolveProjectAsync(string dependencyId)
+        private async Task<ModrinthProject?> ResolveProjectAsync(string dependencyId, string gameVersion)
         {
             if (string.IsNullOrWhiteSpace(dependencyId)) return null;
-
             if (_projectResolutionCache.TryGetValue(dependencyId, out var cachedProject))
                 return cachedProject;
 
@@ -1540,12 +1700,9 @@ namespace MvpLauncher
                 var project = await _modrinth.GetProjectAsync(candidate);
                 if (project == null) continue;
 
-                // A dependency must be a mod, not a resource pack or modpack.
                 if (!string.IsNullOrWhiteSpace(project.ProjectType) &&
                     !project.ProjectType.Equals("mod", StringComparison.OrdinalIgnoreCase))
-                {
                     continue;
-                }
 
                 return RememberResolvedProject(dependencyId, project);
             }
@@ -1554,18 +1711,15 @@ namespace MvpLauncher
                 lblStatus.Text = $"Függőség keresése: {dependencyId}...";
 
             var hits = await _modrinth.SearchAsync(
-                dependencyId,
-                SupportedGameVersion,
-                SupportedLoader,
-                10);
+                dependencyId, gameVersion, SupportedLoader, 10);
 
-            ModrinthHit? match = hits.FirstOrDefault(hit =>
+            var match = hits.FirstOrDefault(hit =>
                 ModDependencyResolver.MatchesDependencyName(dependencyId, hit.Slug, hit.Title));
 
             if (match == null)
             {
                 var normalizedId = ModDependencyResolver.Normalize(dependencyId);
-                int bestDistance = int.MaxValue;
+                var bestDistance = int.MaxValue;
 
                 foreach (var hit in hits)
                 {
@@ -1575,7 +1729,7 @@ namespace MvpLauncher
                     var normalizedSlug = ModDependencyResolver.Normalize(hit.Slug);
                     if (normalizedSlug.Length < 4) continue;
 
-                    int distance = LevenshteinDistance(normalizedId, normalizedSlug);
+                    var distance = LevenshteinDistance(normalizedId, normalizedSlug);
                     if (distance >= bestDistance) continue;
 
                     bestDistance = distance;
@@ -1615,9 +1769,7 @@ namespace MvpLauncher
             return null;
         }
 
-        private ModrinthProject RememberResolvedProject(
-            string dependencyId,
-            ModrinthProject project)
+        private ModrinthProject RememberResolvedProject(string dependencyId, ModrinthProject project)
         {
             _projectResolutionCache[dependencyId] = project;
 
@@ -1633,46 +1785,45 @@ namespace MvpLauncher
 
         private async Task<string?> DownloadDependencyAsync(string dependencyId)
         {
+            // Capture the instance this dependency belongs to. The user can
+            // switch game versions while a dependency is being resolved, and a
+            // half-finished download must not leak into the new instance.
+            var gameVersion = _gameVersion;
+            var modsFolder = _modsFolder;
+
             try
             {
                 if (lblStatus != null)
                     lblStatus.Text = $"Függőség keresése: {dependencyId}...";
 
-                var project = await ResolveProjectAsync(dependencyId);
+                var project = await ResolveProjectAsync(dependencyId, gameVersion);
                 if (project == null) return null;
 
                 if (lblStatus != null)
                     lblStatus.Text = $"Függőség verziójának keresése: {project.Title}...";
 
-                string projectKey = !string.IsNullOrWhiteSpace(project.Id)
-                    ? project.Id
-                    : project.Slug;
+                var projectKey = !string.IsNullOrWhiteSpace(project.Id) ? project.Id : project.Slug;
 
                 var versions = await _modrinth.GetVersionsAsync(
-                    projectKey,
-                    SupportedGameVersion,
-                    SupportedLoader);
+                    projectKey, gameVersion, SupportedLoader);
 
                 if (versions.Count == 0 &&
                     !string.IsNullOrWhiteSpace(project.Slug) &&
                     !string.Equals(project.Slug, project.Id, StringComparison.OrdinalIgnoreCase))
                 {
                     versions = await _modrinth.GetVersionsAsync(
-                        project.Slug,
-                        SupportedGameVersion,
-                        SupportedLoader);
+                        project.Slug, gameVersion, SupportedLoader);
                 }
 
                 if (versions.Count == 0)
                 {
-                    Debug.WriteLine(
-                        $"[Dep] Nincs {SupportedGameVersion} {SupportedLoader} verzió: {dependencyId}");
+                    Debug.WriteLine($"[Dep] Nincs {gameVersion} {SupportedLoader} verzió: {dependencyId}");
                     return null;
                 }
 
                 var best = versions
-                    .Where(version => version.Files.Count > 0)
-                    .OrderByDescending(version => version.DatePublished)
+                    .Where(v => v.Files.Count > 0)
+                    .OrderByDescending(v => v.DatePublished)
                     .FirstOrDefault();
 
                 if (best == null) return null;
@@ -1685,7 +1836,7 @@ namespace MvpLauncher
                     if (lblStatus != null) lblStatus.Text = message;
                 });
 
-                var path = await _modrinth.DownloadModAsync(best, _modsFolder, progress);
+                var path = await _modrinth.DownloadModAsync(best, modsFolder, progress);
                 if (path == null) return null;
 
                 var disabledPath = path + ".disabled";
@@ -1703,40 +1854,6 @@ namespace MvpLauncher
             }
         }
 
-        private void UpdateSkin()
-        {
-            try
-            {
-                string identifier = "";
-
-                if (!string.IsNullOrEmpty(_settings.SelectedProfile))
-                {
-                    var profile = _settings.Profiles.FirstOrDefault(p => p.Name == _settings.SelectedProfile);
-                    if (profile != null && profile.Type == "Microsoft" && !string.IsNullOrEmpty(profile.Uuid))
-                        identifier = profile.Uuid;
-                    else
-                        identifier = _settings.SelectedProfile ?? "";
-                }
-
-                if (string.IsNullOrEmpty(identifier))
-                {
-                    if (imgSkin != null) imgSkin.Source = null;
-                    if (lblSkinLoading != null) lblSkinLoading.Visibility = Visibility.Visible;
-                    return;
-                }
-
-                if (lblSkinLoading != null) lblSkinLoading.Visibility = Visibility.Collapsed;
-
-                var bitmap = ImageCache.GetOrLoad(SkinService.GetBodyUrl(identifier));
-                if (imgSkin != null) imgSkin.Source = bitmap;
-            }
-            catch
-            {
-                if (imgSkin != null) imgSkin.Source = null;
-                if (lblSkinLoading != null) lblSkinLoading.Visibility = Visibility.Visible;
-            }
-        }
-
         private void LoadProfiles()
         {
             _isLoadingProfiles = true;
@@ -1751,11 +1868,9 @@ namespace MvpLauncher
                         var identifier = account.Identifier;
                         if (string.IsNullOrEmpty(identifier) ||
                             _settings.Profiles.Any(p => p.Uuid == identifier))
-                        {
                             continue;
-                        }
 
-                        string displayName = "";
+                        var displayName = "";
 
                         try
                         {
@@ -1778,10 +1893,9 @@ namespace MvpLauncher
 
                         if (string.IsNullOrEmpty(displayName))
                         {
-                            if (identifier.Length >= 8)
-                                displayName = $"MS_{identifier.Substring(0, 8)}";
-                            else
-                                displayName = $"MS_{identifier}";
+                            displayName = identifier.Length >= 8
+                                ? $"MS_{identifier.Substring(0, 8)}"
+                                : $"MS_{identifier}";
                         }
 
                         _settings.Profiles.Add(new Profile
@@ -1791,7 +1905,7 @@ namespace MvpLauncher
                             Uuid = identifier
                         });
                     }
-                    _settings.Save();
+                    ScheduleSave();
                 }
                 catch (Exception ex)
                 {
@@ -1799,29 +1913,38 @@ namespace MvpLauncher
                 }
             }
 
-            cmbProfiles.Items.Clear();
-            var sortedNames = _settings.Profiles
-                .Select(p => p.Name)
-                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-
-            foreach (var name in sortedNames)
-                cmbProfiles.Items.Add(name);
-
-            if (!string.IsNullOrEmpty(_settings.SelectedProfile) &&
-                cmbProfiles.Items.Contains(_settings.SelectedProfile))
-            {
-                cmbProfiles.SelectedItem = _settings.SelectedProfile;
-            }
-            else if (cmbProfiles.Items.Count > 0)
-            {
-                cmbProfiles.SelectedIndex = 0;
-            }
-
-            _isLoadingProfiles = false;
-
-            UpdateSkin();
+            PopulateProfileCombo();
             UpdateMultiLaunchAccounts();
+        }
+
+        private void PopulateProfileCombo()
+        {
+            _isLoadingProfiles = true;
+            try
+            {
+                cmbProfiles.Items.Clear();
+                var sortedNames = _settings.Profiles
+                    .Select(p => p.Name)
+                    .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                foreach (var name in sortedNames)
+                    cmbProfiles.Items.Add(name);
+
+                if (!string.IsNullOrEmpty(_settings.SelectedProfile) &&
+                    cmbProfiles.Items.Contains(_settings.SelectedProfile))
+                {
+                    cmbProfiles.SelectedItem = _settings.SelectedProfile;
+                }
+                else if (cmbProfiles.Items.Count > 0)
+                {
+                    cmbProfiles.SelectedIndex = 0;
+                }
+            }
+            finally
+            {
+                _isLoadingProfiles = false;
+            }
         }
 
         private void CmbProfiles_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1831,7 +1954,6 @@ namespace MvpLauncher
             {
                 _settings.SelectedProfile = name;
                 ScheduleSave();
-                UpdateSkin();
             }
         }
 
@@ -1863,7 +1985,7 @@ namespace MvpLauncher
 
         private void AddProfileFromInput()
         {
-            string name = txtNewProfile.Text.Trim();
+            var name = txtNewProfile.Text.Trim();
 
             if (string.IsNullOrEmpty(name))
             {
@@ -1893,7 +2015,7 @@ namespace MvpLauncher
 
         private void BtnDeleteProfile_Click(object sender, RoutedEventArgs e)
         {
-            string selectedName = _settings.SelectedProfile;
+            var selectedName = _settings.SelectedProfile;
 
             if (string.IsNullOrEmpty(selectedName))
             {
@@ -1931,17 +2053,13 @@ namespace MvpLauncher
                 {
                     var accounts = _loginHandler.AccountManager.GetAccounts();
                     var toRemove = accounts.FirstOrDefault(a => a.Identifier == profile.Uuid);
-                    if (toRemove != null)
+                    if (toRemove != null && !TryRemoveAccount(_loginHandler.AccountManager, toRemove))
                     {
-                        bool removed = TryRemoveAccount(_loginHandler.AccountManager, toRemove);
-                        if (!removed)
-                        {
-                            MessageBox.Show(
-                                "A Microsoft fiókot nem sikerült eltávolítani a bejelentkezett fiókok közül.\n" +
-                                "A profil törlése megszakítva, különben a következő indításnál újra megjelenne.",
-                                "Törlés sikertelen", MessageBoxButton.OK, MessageBoxImage.Warning);
-                            return;
-                        }
+                        MessageBox.Show(
+                            "A Microsoft fiókot nem sikerült eltávolítani a bejelentkezett fiókok közül.\n" +
+                            "A profil törlése megszakítva, különben a következő indításnál újra megjelenne.",
+                            "Törlés sikertelen", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        return;
                     }
                 }
                 catch (Exception ex)
@@ -1969,7 +2087,8 @@ namespace MvpLauncher
         {
             if (_loginHandler == null)
             {
-                MessageBox.Show("A Microsoft bejelentkezés nem elérhető.\n\nTelepítsd a WebView2 Runtime-ot, majd próbáld újra.",
+                MessageBox.Show(
+                    "A Microsoft bejelentkezés nem elérhető.\n\nTelepítsd a WebView2 Runtime-ot, majd próbáld újra.",
                     "Hiba", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
@@ -1991,7 +2110,7 @@ namespace MvpLauncher
 
                 try { _loginHandler.AccountManager.SaveAccounts(); } catch { }
 
-                string sessionName = GetStringProperty(session, "Username");
+                var sessionName = GetStringProperty(session, "Username");
                 if (string.IsNullOrEmpty(sessionName))
                     sessionName = GetStringProperty(session, "PlayerName");
                 if (string.IsNullOrEmpty(sessionName))
@@ -1999,7 +2118,7 @@ namespace MvpLauncher
                 if (string.IsNullOrEmpty(sessionName))
                     sessionName = "Microsoft";
 
-                string identifier = session.UUID ?? string.Empty;
+                var identifier = session.UUID ?? string.Empty;
                 if (!string.IsNullOrEmpty(identifier) && !_settings.Profiles.Any(p => p.Uuid == identifier))
                 {
                     _settings.Profiles.Add(new Profile
@@ -2034,7 +2153,7 @@ namespace MvpLauncher
             _isLoadingSettings = true;
             try
             {
-                int ram = _settings.RamMb;
+                var ram = _settings.RamMb;
                 if (ram < sldRam.Minimum) ram = (int)sldRam.Minimum;
                 if (ram > sldRam.Maximum) ram = (int)sldRam.Maximum;
                 sldRam.Value = ram;
@@ -2067,7 +2186,7 @@ namespace MvpLauncher
 
         private void SelectJavaPreset(string preset)
         {
-            for (int i = 0; i < cmbJavaPreset.Items.Count; i++)
+            for (var i = 0; i < cmbJavaPreset.Items.Count; i++)
             {
                 if (cmbJavaPreset.Items[i] is ComboBoxItem item &&
                     item.Tag is string tag && tag == preset)
@@ -2084,17 +2203,18 @@ namespace MvpLauncher
         private void UpdateThemeDisplay()
         {
             if (lblThemeDisplay == null) return;
-            switch (_settings.Theme)
+            lblThemeDisplay.Text = _settings.Theme switch
             {
-                case "Dark": lblThemeDisplay.Text = "Sötét"; break;
-                case "Light": lblThemeDisplay.Text = "Világos"; break;
-                default: lblThemeDisplay.Text = "Rendszer"; break;
-            }
+                "Dark" => "Sötét",
+                "Light" => "Világos",
+                _ => "Rendszer"
+            };
         }
 
         private void SaveCurrentSettings()
         {
             _settings.RamMb = (int)sldRam.Value;
+            _settings.SelectedGameVersion = _gameVersion;
             _settings.Save();
         }
 
@@ -2111,22 +2231,19 @@ namespace MvpLauncher
 
         private void Theme_Checked(object sender, RoutedEventArgs e)
         {
-            if (!IsLoaded) return;
-            if (_isLoadingSettings) return;
+            if (!IsLoaded || _isLoadingSettings) return;
             if (sender is RadioButton rb && rb.Tag is string theme)
             {
                 _settings.Theme = theme;
                 ScheduleSave();
                 ThemeManager.ApplyTheme(theme);
-                if (lblThemeDisplay != null)
-                    UpdateThemeDisplay();
+                UpdateThemeDisplay();
             }
         }
 
         private void Language_Checked(object sender, RoutedEventArgs e)
         {
-            if (!IsLoaded) return;
-            if (_isLoadingSettings) return;
+            if (!IsLoaded || _isLoadingSettings) return;
             if (sender is RadioButton rb && rb.Tag is string lang)
             {
                 _settings.Language = lang;
@@ -2136,8 +2253,7 @@ namespace MvpLauncher
 
         private void Behavior_Checked(object sender, RoutedEventArgs e)
         {
-            if (!IsLoaded) return;
-            if (_isLoadingSettings) return;
+            if (!IsLoaded || _isLoadingSettings) return;
             if (sender is RadioButton rb && rb.Tag is string behavior)
             {
                 _settings.LauncherBehavior = behavior;
@@ -2147,11 +2263,8 @@ namespace MvpLauncher
 
         private void CmbJavaPreset_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (!IsLoaded) return;
-            if (_isLoadingSettings) return;
-
-            if (cmbJavaPreset.SelectedItem is ComboBoxItem item &&
-                item.Tag is string preset)
+            if (!IsLoaded || _isLoadingSettings) return;
+            if (cmbJavaPreset.SelectedItem is ComboBoxItem item && item.Tag is string preset)
             {
                 _settings.JavaPreset = preset;
                 ScheduleSave();
@@ -2160,11 +2273,704 @@ namespace MvpLauncher
 
         private void TxtJavaArgs_TextChanged(object sender, TextChangedEventArgs e)
         {
-            if (!IsLoaded) return;
-            if (_isLoadingSettings) return;
-
+            if (!IsLoaded || _isLoadingSettings) return;
             _settings.JavaArgs = txtJavaArgs.Text;
             ScheduleSave();
+        }
+
+        private async Task InitializeDiscordSyncAsync()
+        {
+            if (_discordAuth == null || string.IsNullOrWhiteSpace(_discordAuth.Token))
+            {
+                SetDiscordStatus("Nincs összekapcsolva. Párosítsd a launchert a Discord boton keresztül.");
+                UpdateDiscordUi();
+                return;
+            }
+
+            SetDiscordStatus("Beállítások betöltése a felhőből...");
+            await LoadDiscordSettingsAsync();
+        }
+
+        private async Task<bool> LoadDiscordSettingsAsync()
+        {
+            var auth = _discordAuth;
+            if (auth == null || string.IsNullOrWhiteSpace(auth.Token)) return false;
+
+            SetDiscordBusy(true);
+            var success = false;
+            try
+            {
+                var remote = await _discordSync.GetSettingsAsync(auth.Token);
+                if (_discordAuth == null) return false;
+
+                if (remote != null)
+                {
+                    await ApplyRemoteSettingsAsync(remote);
+                    success = true;
+                    SetDiscordStatus("Beállítások betöltve a felhőből.", "ClrSuccess");
+                }
+                else
+                {
+                    // No cloud settings yet: keep the local ones and seed the
+                    // backend with them.
+                    _discordSyncReady = true;
+                    success = await PushDiscordSettingsAsync();
+                }
+            }
+            catch (DiscordApiException ex) when (ex.IsUnauthorized)
+            {
+                ClearDiscordSession("A munkamenet lejárt. Párosítsd újra a launchert.");
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[DiscordSync] Betöltési hiba: {ex.Message}");
+                SetDiscordStatus($"Nem sikerült betölteni a beállításokat: {ex.Message}", "ClrDanger");
+            }
+            finally
+            {
+                SetDiscordBusy(false);
+                if (_discordAuth != null)
+                    _discordSyncReady = true;
+                UpdateDiscordUi();
+            }
+
+            return success;
+        }
+
+        private async Task ApplyRemoteSettingsAsync(AppSettings remote)
+        {
+            _isApplyingRemoteSettings = true;
+            try
+            {
+                _settings.CopyFrom(remote);
+                _settings.Save();
+
+                LoadSettingsIntoUI();
+                ThemeManager.ApplyTheme(_settings.Theme);
+                UpdateThemeDisplay();
+                LoadProfiles();
+                RestoreMultiLaunchFromSettings();
+
+                // Apply the remote instance profile before a possible version
+                // switch, so the outgoing version's mod list is not overwritten
+                // with the local one.
+                EnsureDefaultInstances();
+
+                var targetVersion = GameInstance.Normalize(_settings.SelectedGameVersion);
+                if (!string.Equals(targetVersion, _gameVersion, StringComparison.OrdinalIgnoreCase))
+                    await SwitchGameVersionAsync(targetVersion);
+
+                UpdateGameVersionLabels();
+                UpdateCurrentInstanceLabel();
+            }
+            finally
+            {
+                _isApplyingRemoteSettings = false;
+            }
+        }
+
+        private void ScheduleDiscordSettingsSync()
+        {
+            if (_isClosed || !_discordSyncReady || _isApplyingRemoteSettings || _isLoadingSettings)
+                return;
+
+            if (_discordAuth == null || string.IsNullOrWhiteSpace(_discordAuth.Token))
+                return;
+
+            if (_discordSyncDebounceTimer == null)
+            {
+                _discordSyncDebounceTimer = new System.Windows.Threading.DispatcherTimer
+                {
+                    Interval = TimeSpan.FromMilliseconds(DiscordSyncConfig.SettingsDebounceMs)
+                };
+                _discordSyncDebounceTimer.Tick += DiscordSyncDebounceTimer_Tick;
+            }
+
+            _discordSyncDebounceTimer.Stop();
+            _discordSyncDebounceTimer.Start();
+        }
+
+        private async void DiscordSyncDebounceTimer_Tick(object? sender, EventArgs e)
+        {
+            _discordSyncDebounceTimer?.Stop();
+            await PushDiscordSettingsAsync();
+        }
+
+        /// <summary>
+        /// Bezáráskor a még debounce-olás alatt álló feltöltést is elküldi,
+        /// hogy a legutolsó csúszkaállítás ne vesszen el. A UI szálat nem
+        /// blokkolja: dispatcher-frame-et pumpál, így a státuszfrissítések
+        /// továbbra is lefutnak. Legfeljebb 3 mp-et vár.
+        /// </summary>
+        private void FlushPendingDiscordPush()
+        {
+            if (_isApplyingRemoteSettings || _isLoadingSettings || !_discordSyncReady)
+                return;
+
+            if (_discordAuth == null || string.IsNullOrWhiteSpace(_discordAuth.Token))
+                return;
+
+            var pending = _discordPushQueued ||
+                          _discordPushRunning ||
+                          (_discordSyncDebounceTimer?.IsEnabled ?? false);
+            if (!pending) return;
+
+            _discordSyncDebounceTimer?.Stop();
+
+            try
+            {
+                var push = PushDiscordSettingsAsync();
+                if (push.IsCompleted) return;
+
+                var frame = new System.Windows.Threading.DispatcherFrame();
+                var timer = new System.Windows.Threading.DispatcherTimer(
+                    System.Windows.Threading.DispatcherPriority.Background)
+                {
+                    Interval = TimeSpan.FromSeconds(3)
+                };
+
+                timer.Tick += (_, _) =>
+                {
+                    timer.Stop();
+                    frame.Continue = false;
+                };
+                timer.Start();
+
+                _ = push.ContinueWith(
+                    _ => Dispatcher.BeginInvoke(() => frame.Continue = false),
+                    TaskScheduler.Default);
+
+                System.Windows.Threading.Dispatcher.PushFrame(frame);
+                timer.Stop();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[DiscordSync] Bezárási feltöltési hiba: {ex.Message}");
+            }
+        }
+
+        private async Task<bool> PushDiscordSettingsAsync()
+        {
+            if (!_discordSyncReady || _discordAuth == null ||
+                string.IsNullOrWhiteSpace(_discordAuth.Token))
+            {
+                return false;
+            }
+
+            if (_discordPushRunning)
+            {
+                _discordPushQueued = true;
+                return true;
+            }
+
+            _discordPushRunning = true;
+            var success = false;
+            try
+            {
+                do
+                {
+                    _discordPushQueued = false;
+                    var auth = _discordAuth;
+                    if (auth == null || string.IsNullOrWhiteSpace(auth.Token))
+                        return false;
+
+                    await _discordSync.PutSettingsAsync(auth.Token, _settings);
+
+                    if (_discordAuth == null)
+                        return false;
+
+                    success = true;
+                }
+                while (_discordPushQueued);
+            }
+            catch (DiscordApiException ex) when (ex.IsUnauthorized)
+            {
+                ClearDiscordSession("A munkamenet lejárt. Párosítsd újra a launchert.");
+                success = false;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[DiscordSync] Feltöltési hiba: {ex.Message}");
+                SetDiscordStatus($"A szinkronizálás sikertelen: {ex.Message}", "ClrDanger");
+                success = false;
+            }
+            finally
+            {
+                _discordPushRunning = false;
+            }
+
+            if (success && _discordAuth != null)
+                SetDiscordStatus("Beállítások szinkronizálva.", "ClrSuccess");
+
+            return success;
+        }
+
+        private void BtnDiscordLink_Click(object sender, RoutedEventArgs e)
+        {
+            if (_discordAuth != null || _discordBusy) return;
+
+            pnlDiscordCode.Visibility = Visibility.Visible;
+            btnDiscordLink.Visibility = Visibility.Collapsed;
+            txtDiscordCode.Text = "";
+            SetDiscordStatus("Írd be a kódot, amit a bot DM-ben küldött.");
+            txtDiscordCode.Focus();
+        }
+
+        private void BtnDiscordCodeCancel_Click(object sender, RoutedEventArgs e)
+        {
+            CloseDiscordCodePanel();
+            SetDiscordStatus(_discordAuth == null
+                ? "Nincs összekapcsolva. Párosítsd a launchert a Discord boton keresztül."
+                : "Bejelentkezve.");
+        }
+
+        private async void BtnDiscordCodeSubmit_Click(object sender, RoutedEventArgs e)
+        {
+            await SubmitDiscordCodeAsync();
+        }
+
+        private async void TxtDiscordCode_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                await SubmitDiscordCodeAsync();
+            }
+            else if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                CloseDiscordCodePanel();
+                SetDiscordStatus(_discordAuth == null
+                    ? "Nincs összekapcsolva. Párosítsd a launchert a Discord boton keresztül."
+                    : "Bejelentkezve.");
+            }
+        }
+
+        private async Task SubmitDiscordCodeAsync()
+        {
+            if (_discordBusy || _discordAuth != null) return;
+
+            var code = NormalizeLinkCode(txtDiscordCode.Text);
+            if (!IsValidLinkCode(code))
+            {
+                SetDiscordStatus("A kód formátuma: XXXX-XXXX-XXXX-XXXX.", "ClrDanger");
+                txtDiscordCode.Focus();
+                txtDiscordCode.SelectAll();
+                return;
+            }
+
+            SetDiscordBusy(true);
+            SetDiscordStatus("Párosítás folyamatban...");
+            var tokenSaved = false;
+            try
+            {
+                var result = await _discordSync.LinkAsync(code);
+                _discordAuth = new DiscordAuthState
+                {
+                    Token = result.Token,
+                    DiscordId = result.DiscordId,
+                    Username = result.Username
+                };
+
+                tokenSaved = _discordTokenStore.Save(_discordAuth);
+
+                CloseDiscordCodePanel();
+                UpdateDiscordUi();
+
+                _discordSyncReady = false;
+                var loaded = await LoadDiscordSettingsAsync();
+
+                if (loaded && _discordAuth != null)
+                {
+                    SetDiscordStatus(
+                        tokenSaved
+                            ? "Sikeres párosítás! A beállítások betöltődtek."
+                            : "Sikeres párosítás, de a token mentése nem sikerült. Újraindítás után újra kell párosítani.",
+                        tokenSaved ? "ClrSuccess" : "ClrWarning");
+                }
+            }
+            catch (DiscordApiException ex)
+            {
+                SetDiscordStatus(ex.Message, "ClrDanger");
+                txtDiscordCode.Focus();
+                txtDiscordCode.SelectAll();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[DiscordSync] Párosítási hiba: {ex.Message}");
+                SetDiscordStatus($"A párosítás nem sikerült: {ex.Message}", "ClrDanger");
+            }
+            finally
+            {
+                SetDiscordBusy(false);
+                UpdateDiscordUi();
+            }
+        }
+
+        private async void BtnDiscordUnlink_Click(object sender, RoutedEventArgs e)
+        {
+            var auth = _discordAuth;
+            if (auth == null || _discordBusy) return;
+
+            SetDiscordBusy(true);
+            SetDiscordStatus("Kijelentkezés...");
+            try
+            {
+                await _discordSync.UnlinkAsync(auth.Token);
+            }
+            catch (DiscordApiException ex) when (ex.IsUnauthorized)
+            {
+                // The token is already invalid; local logout still proceeds.
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[DiscordSync] Kijelentkezési hiba: {ex.Message}");
+            }
+            finally
+            {
+                _discordTokenStore.Clear();
+                _discordAuth = null;
+                _discordSyncReady = false;
+                _discordSyncDebounceTimer?.Stop();
+                SetDiscordBusy(false);
+                SetDiscordStatus("Kijelentkeztél. A helyi beállítások megmaradtak.");
+                UpdateDiscordUi();
+            }
+        }
+
+        /// <summary>
+        /// A bot a kódot XXXX-XXXX-XXXX-XXXX formában küldi. A beillesztett
+        /// kódot egységesítjük: csak az alfanumerikus karakterek maradnak meg,
+        /// majd 4-es csoportokba tördelve rakjuk vissza a kötőjeleket.
+        /// </summary>
+        private static string NormalizeLinkCode(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return "";
+
+            var chars = new StringBuilder(16);
+            foreach (var c in raw.Trim())
+            {
+                if (char.IsLetterOrDigit(c)) chars.Append(c);
+            }
+
+            if (chars.Length == 0) return "";
+
+            var groups = new StringBuilder(19);
+            for (var i = 0; i < chars.Length; i++)
+            {
+                if (i > 0 && i % 4 == 0) groups.Append('-');
+                groups.Append(chars[i]);
+            }
+
+            return groups.ToString();
+        }
+
+        private static bool IsValidLinkCode(string code)
+        {
+            // XXXX-XXXX-XXXX-XXXX → 16 alfanumerikus karakter + 3 kötőjel.
+            if (code.Length != 19) return false;
+
+            for (var i = 0; i < code.Length; i++)
+            {
+                var c = code[i];
+                if (i is 4 or 9 or 14)
+                {
+                    if (c != '-') return false;
+                }
+                else if (!char.IsLetterOrDigit(c))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private void CloseDiscordCodePanel()
+        {
+            if (pnlDiscordCode != null)
+                pnlDiscordCode.Visibility = Visibility.Collapsed;
+
+            if (txtDiscordCode != null)
+                txtDiscordCode.Text = "";
+
+            UpdateDiscordUi();
+        }
+
+        private void ClearDiscordSession(string status)
+        {
+            _discordAuth = null;
+            _discordSyncReady = false;
+            _discordTokenStore.Clear();
+            _discordSyncDebounceTimer?.Stop();
+            SetDiscordStatus(status, "ClrWarning");
+            UpdateDiscordUi();
+        }
+
+        private void SetDiscordBusy(bool busy)
+        {
+            _discordBusy = busy;
+
+            if (btnDiscordLink != null) btnDiscordLink.IsEnabled = !busy;
+            if (btnDiscordCodeSubmit != null) btnDiscordCodeSubmit.IsEnabled = !busy;
+            if (btnDiscordCodeCancel != null) btnDiscordCodeCancel.IsEnabled = !busy;
+            if (btnDiscordUnlink != null) btnDiscordUnlink.IsEnabled = !busy;
+            if (txtDiscordCode != null) txtDiscordCode.IsEnabled = !busy;
+        }
+
+        private void UpdateDiscordUi()
+        {
+            if (btnDiscordLink == null) return;
+
+            var linked = _discordAuth != null && !string.IsNullOrWhiteSpace(_discordAuth.Token);
+            var codePanelOpen = pnlDiscordCode != null &&
+                                pnlDiscordCode.Visibility == Visibility.Visible;
+
+            btnDiscordLink.Visibility = linked || codePanelOpen
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+            btnDiscordUnlink.Visibility = linked
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+
+            if (linked)
+            {
+                if (pnlDiscordCode != null)
+                    pnlDiscordCode.Visibility = Visibility.Collapsed;
+
+                if (txtDiscordCode != null)
+                    txtDiscordCode.Text = "";
+
+                if (lblDiscordSyncUser != null)
+                {
+                    lblDiscordSyncUser.Text = string.IsNullOrWhiteSpace(_discordAuth!.Username)
+                        ? "Discord fiók összekapcsolva"
+                        : $"Bejelentkezve: {_discordAuth.Username}";
+                    lblDiscordSyncUser.Visibility = Visibility.Visible;
+                }
+            }
+            else
+            {
+                if (lblDiscordSyncUser != null)
+                {
+                    lblDiscordSyncUser.Text = "";
+                    lblDiscordSyncUser.Visibility = Visibility.Collapsed;
+                }
+            }
+        }
+
+        private void SetDiscordStatus(string text, string brushKey = "ClrTextMuted")
+        {
+            if (lblDiscordSyncStatus == null) return;
+
+            // A szinkronizáció bezáráskor háttérszálról is frissítheti a
+            // státuszt, ezért ilyenkor a Dispatcherre marshalolunk.
+            if (!Dispatcher.CheckAccess())
+            {
+                try
+                {
+                    Dispatcher.Invoke(() => SetDiscordStatus(text, brushKey));
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"[DiscordSync] Státuszfrissítés kihagyva: {ex.Message}");
+                }
+                return;
+            }
+
+            lblDiscordSyncStatus.Text = text;
+            lblDiscordSyncStatus.SetResourceReference(TextBlock.ForegroundProperty, brushKey);
+        }
+
+        // -----------------------------------------------------------------------
+        // Indítási Discord-kapu: ha nincs párosítva, az overlay eltakarja a
+        // launchert, és nem lehet bezárni. Csak sikeres párosítás után tűnik el.
+        // Ha a bot nem elérhető, ezt figyelmeztetés jelzi, de a kapu marad.
+        // -----------------------------------------------------------------------
+        private async Task ShowDiscordGateAsync()
+        {
+            if (DiscordGateOverlay == null) return;
+
+            // Ha már párosítva van, nincs mit kérni.
+            if (_discordAuth != null && !string.IsNullOrWhiteSpace(_discordAuth.Token))
+            {
+                DiscordGateOverlay.Visibility = Visibility.Collapsed;
+                TestMode.Report("GATE=hidden reason=already-linked");
+                return;
+            }
+
+            SetGateStatus("", "ClrTextMuted");
+            if (txtGateDiscordCode != null) txtGateDiscordCode.Text = "";
+
+            DiscordGateOverlay.Visibility = Visibility.Visible;
+            if (txtGateDiscordCode != null) txtGateDiscordCode.Focus();
+
+            TestMode.Report("GATE=visible reason=not-linked");
+
+            // Ha a bot nem fut, ne ígérjünk működő párosítást: jelezzük előre.
+            var reachable = await _discordSync.IsServerReachableAsync();
+            TestMode.Report($"GATE_SERVER={(reachable ? "reachable" : "unreachable")}");
+            if (!reachable && DiscordGateOverlay.Visibility == Visibility.Visible)
+            {
+                SetGateStatus(
+                    "A szinkron szerver jelenleg nem érhető el. Indítsd el a botot, majd próbáld újra.",
+                    "ClrWarning");
+            }
+
+            SaveUiSnapshot("gate");
+        }
+
+        /// <summary>
+        /// Teszt-módban a WPF saját renderelésével PNG-t ment az ablakról.
+        /// Ez akkor is pontos, ha az ablak a képernyőn kívül van.
+        /// </summary>
+        private void SaveUiSnapshot(string tag)
+        {
+            if (!TestMode.Enabled) return;
+
+            try
+            {
+                var dir = TestMode.DataDir!;
+                var path = System.IO.Path.Combine(dir, $"snapshot-{tag}.png");
+
+                UpdateLayout();
+
+                var dpi = VisualTreeHelper.GetDpi(this);
+                var w = (int)Math.Round(ActualWidth * dpi.DpiScaleX);
+                var h = (int)Math.Round(ActualHeight * dpi.DpiScaleY);
+                if (w <= 0 || h <= 0) return;
+
+                var bmp = new RenderTargetBitmap(w, h, dpi.PixelsPerInchX, dpi.PixelsPerInchY,
+                    PixelFormats.Pbgra32);
+                bmp.Render(this);
+
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(bmp));
+
+                using var stream = System.IO.File.Create(path);
+                encoder.Save(stream);
+
+                TestMode.Report($"SNAPSHOT={tag} {w}x{h}");
+            }
+            catch (Exception ex)
+            {
+                TestMode.Report($"SNAPSHOT_ERROR={tag} {ex.GetType().Name}");
+            }
+        }
+
+        private void HideDiscordGate()
+        {
+            if (DiscordGateOverlay != null)
+                DiscordGateOverlay.Visibility = Visibility.Collapsed;
+
+            if (txtGateDiscordCode != null)
+                txtGateDiscordCode.Text = "";
+        }
+
+        private void SetGateStatus(string text, string brushKey = "ClrTextMuted")
+        {
+            if (lblGateDiscordStatus == null) return;
+
+            lblGateDiscordStatus.Text = text;
+            lblGateDiscordStatus.SetResourceReference(TextBlock.ForegroundProperty, brushKey);
+            lblGateDiscordStatus.Visibility = string.IsNullOrWhiteSpace(text)
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+        }
+
+        private void SetGateBusy(bool busy)
+        {
+            if (btnGateDiscordLink != null) btnGateDiscordLink.IsEnabled = !busy;
+            if (txtGateDiscordCode != null) txtGateDiscordCode.IsEnabled = !busy;
+        }
+
+        private async void TxtGateDiscordCode_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                await SubmitGateDiscordCodeAsync();
+            }
+        }
+
+        private async void BtnGateDiscordLink_Click(object sender, RoutedEventArgs e)
+        {
+            await SubmitGateDiscordCodeAsync();
+        }
+
+        private async Task SubmitGateDiscordCodeAsync()
+        {
+            if (_discordBusy || _discordAuth != null) return;
+
+            var code = NormalizeLinkCode(txtGateDiscordCode?.Text);
+            if (!IsValidLinkCode(code))
+            {
+                SetGateStatus("A kód formátuma: XXXX-XXXX-XXXX-XXXX.", "ClrDanger");
+                txtGateDiscordCode?.Focus();
+                txtGateDiscordCode?.SelectAll();
+                return;
+            }
+
+            SetGateBusy(true);
+            SetGateStatus("Párosítás folyamatban...", "ClrTextMuted");
+            try
+            {
+                var result = await _discordSync.LinkAsync(code);
+
+                _discordAuth = new DiscordAuthState
+                {
+                    Token = result.Token,
+                    DiscordId = result.DiscordId,
+                    Username = result.Username
+                };
+
+                var tokenSaved = _discordTokenStore.Save(_discordAuth);
+
+                UpdateDiscordUi();
+                _discordSyncReady = false;
+                var loaded = await LoadDiscordSettingsAsync();
+
+                if (_discordAuth == null)
+                {
+                    // A betöltés 401 miatt törölte a sessiont.
+                    SetGateStatus("A párosítás nem maradt érvényben. Próbáld újra.", "ClrDanger");
+                    TestMode.Report("GATE_RESULT=failed session-cleared");
+                    return;
+                }
+
+                if (!tokenSaved)
+                {
+                    SetGateStatus(
+                        "Sikeres párosítás, de a token mentése nem sikerült. Újraindítás után újra kell párosítani.",
+                        "ClrWarning");
+                    return;
+                }
+
+                HideDiscordGate();
+                TestMode.Report($"GATE_RESULT=paired tokenSaved={tokenSaved} settingsLoaded={loaded}");
+                SetDiscordStatus(
+                    loaded
+                        ? "Sikeres párosítás! A beállítások betöltődtek."
+                        : "Sikeres párosítás.",
+                    "ClrSuccess");
+            }
+            catch (DiscordApiException ex)
+            {
+                SetGateStatus(ex.Message, "ClrDanger");
+                TestMode.Report($"GATE_RESULT=failed code={ex.ErrorCode}");
+                txtGateDiscordCode?.Focus();
+                txtGateDiscordCode?.SelectAll();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[DiscordGate] Párosítási hiba: {ex.Message}");
+                SetGateStatus($"A párosítás nem sikerült: {ex.Message}", "ClrDanger");
+                TestMode.Report($"GATE_RESULT=failed error={ex.GetType().Name}");
+            }
+            finally
+            {
+                SetGateBusy(false);
+            }
         }
 
         private List<string> BuildJavaArguments()
@@ -2174,39 +2980,33 @@ namespace MvpLauncher
             switch (_settings.JavaPreset)
             {
                 case "G1GC":
-                    args.Add("-XX:+UnlockExperimentalVMOptions");
-                    args.Add("-XX:+UseG1GC");
-                    args.Add("-XX:G1NewSizePercent=30");
-                    args.Add("-XX:G1MaxNewSizePercent=40");
-                    args.Add("-XX:G1HeapRegionSize=8M");
-                    args.Add("-XX:G1ReservePercent=20");
-                    args.Add("-XX:G1HeapWastePercent=5");
-                    args.Add("-XX:G1MixedGCCountTarget=4");
-                    args.Add("-XX:InitiatingHeapOccupancyPercent=15");
-                    args.Add("-XX:G1MixedGCLiveThresholdPercent=90");
-                    args.Add("-XX:G1RSetUpdatingPauseTimePercent=5");
-                    args.Add("-XX:SurvivorRatio=32");
-                    args.Add("-XX:+PerfDisableSharedMem");
-                    args.Add("-XX:MaxTenuringThreshold=1");
-                    args.Add("-XX:+UseStringDeduplication");
-                    args.Add("-XX:+ParallelRefProcEnabled");
-                    args.Add("-XX:MaxGCPauseMillis=200");
+                    args.AddRange(new[]
+                    {
+                        "-XX:+UnlockExperimentalVMOptions", "-XX:+UseG1GC",
+                        "-XX:G1NewSizePercent=30", "-XX:G1MaxNewSizePercent=40",
+                        "-XX:G1HeapRegionSize=8M", "-XX:G1ReservePercent=20",
+                        "-XX:G1HeapWastePercent=5", "-XX:G1MixedGCCountTarget=4",
+                        "-XX:InitiatingHeapOccupancyPercent=15",
+                        "-XX:G1MixedGCLiveThresholdPercent=90",
+                        "-XX:G1RSetUpdatingPauseTimePercent=5", "-XX:SurvivorRatio=32",
+                        "-XX:+PerfDisableSharedMem", "-XX:MaxTenuringThreshold=1",
+                        "-XX:+UseStringDeduplication", "-XX:+ParallelRefProcEnabled",
+                        "-XX:MaxGCPauseMillis=200"
+                    });
                     break;
                 case "ZGC":
-                    args.Add("-XX:+UnlockExperimentalVMOptions");
-                    args.Add("-XX:+UseZGC");
-                    args.Add("-XX:+UseStringDeduplication");
-                    args.Add("-XX:+ParallelRefProcEnabled");
-                    args.Add("-XX:ZCollectionInterval=5");
-                    args.Add("-XX:ZAllocationSpikeTolerance=2");
+                    args.AddRange(new[]
+                    {
+                        "-XX:+UnlockExperimentalVMOptions", "-XX:+UseZGC",
+                        "-XX:+UseStringDeduplication", "-XX:+ParallelRefProcEnabled",
+                        "-XX:ZCollectionInterval=5", "-XX:ZAllocationSpikeTolerance=2"
+                    });
                     break;
                 case "Custom":
                     if (!string.IsNullOrWhiteSpace(_settings.JavaArgs))
                     {
-                        var parts = _settings.JavaArgs
-                            .Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-                        foreach (var p in parts)
-                            args.Add(p.Trim());
+                        args.AddRange(_settings.JavaArgs
+                            .Split(' ', StringSplitOptions.RemoveEmptyEntries));
                     }
                     break;
             }
@@ -2221,7 +3021,7 @@ namespace MvpLauncher
                 Interval = TimeSpan.FromMinutes(30)
             };
 
-            _updateTimer.Tick += async (s, e) =>
+            _updateTimer.Tick += async (_, _) =>
             {
                 if (_isClosed) return;
                 await CheckForUpdatesAsync(showPopup: false);
@@ -2234,7 +3034,8 @@ namespace MvpLauncher
         {
             try
             {
-                _velopack ??= new UpdateManager(new SimpleWebSource("https://github.com/Gabix-lab/MvpLauncher/releases/latest/download"));
+                _velopack ??= new UpdateManager(new SimpleWebSource(
+                    "https://github.com/Gabix-lab/MvpLauncher/releases/latest/download"));
 
                 if (!_velopack.IsInstalled)
                 {
@@ -2360,8 +3161,7 @@ namespace MvpLauncher
                 var template = btnSettings.Template;
                 if (template == null) return;
 
-                var badge = template.FindName("UpdateBadge", btnSettings) as Border;
-                if (badge != null)
+                if (template.FindName("UpdateBadge", btnSettings) is Border badge)
                     badge.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
             }
             catch { }
@@ -2385,10 +3185,11 @@ namespace MvpLauncher
 
         private async void BtnForceUpdate_Click(object sender, RoutedEventArgs e)
         {
-            bool isInstalled = false;
+            var isInstalled = false;
             try
             {
-                _velopack ??= new UpdateManager(new SimpleWebSource("https://github.com/Gabix-lab/MvpLauncher/releases/latest/download"));
+                _velopack ??= new UpdateManager(new SimpleWebSource(
+                    "https://github.com/Gabix-lab/MvpLauncher/releases/latest/download"));
                 isInstalled = _velopack.IsInstalled;
             }
             catch (Exception ex)
@@ -2424,34 +3225,33 @@ namespace MvpLauncher
 
             try
             {
-                string setupUrl = "https://github.com/Gabix-lab/MvpLauncher/releases/latest/download/MvpLauncher-win-Setup.exe";
-                string tempPath = Path.Combine(Path.GetTempPath(), "MvpLauncher-update-Setup.exe");
+                const string setupUrl =
+                    "https://github.com/Gabix-lab/MvpLauncher/releases/latest/download/MvpLauncher-win-Setup.exe";
+                var tempPath = Path.Combine(Path.GetTempPath(), "MvpLauncher-update-Setup.exe");
 
                 if (lblUpdateStatus != null)
                     lblUpdateStatus.Text = "Telepítő letöltése...";
 
-                var client = _staticHttp;
-
-                using (var response = await client.GetAsync(setupUrl, HttpCompletionOption.ResponseHeadersRead))
+                using (var response = await HttpClients.Shared.GetAsync(
+                    setupUrl, HttpCompletionOption.ResponseHeadersRead))
                 {
                     response.EnsureSuccessStatusCode();
                     var totalBytes = response.Content.Headers.ContentLength ?? -1L;
 
-                    using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
-                    using (var stream = await response.Content.ReadAsStreamAsync())
+                    using var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None);
+                    using var stream = await response.Content.ReadAsStreamAsync();
+
+                    var buffer = new byte[8192];
+                    long totalRead = 0;
+                    int read;
+                    while ((read = await stream.ReadAsync(buffer)) > 0)
                     {
-                        var buffer = new byte[8192];
-                        long totalRead = 0;
-                        int read;
-                        while ((read = await stream.ReadAsync(buffer, 0, buffer.Length)) > 0)
+                        await fs.WriteAsync(buffer.AsMemory(0, read));
+                        totalRead += read;
+                        if (totalBytes > 0)
                         {
-                            await fs.WriteAsync(buffer, 0, read);
-                            totalRead += read;
-                            if (totalBytes > 0)
-                            {
-                                double pct = (double)totalRead / totalBytes * 100;
-                                await Dispatcher.InvokeAsync(() => SetProgress(pct));
-                            }
+                            var pct = (double)totalRead / totalBytes * 100;
+                            await Dispatcher.InvokeAsync(() => SetProgress(pct));
                         }
                     }
                 }
@@ -2471,8 +3271,9 @@ namespace MvpLauncher
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Hiba a kényszerített frissítés során:\n\n{ex.Message}\n\n" +
-                                $"Ha a hiba ismétlődik, töltsd le kézzel:\n{GithubRepoUrl}/releases/latest",
+                MessageBox.Show(
+                    $"Hiba a kényszerített frissítés során:\n\n{ex.Message}\n\n" +
+                    $"Ha a hiba ismétlődik, töltsd le kézzel:\n{GithubRepoUrl}/releases/latest",
                     "Hiba", MessageBoxButton.OK, MessageBoxImage.Error);
 
                 if (lblUpdateStatus != null)
@@ -2527,7 +3328,7 @@ namespace MvpLauncher
                     return;
                 }
 
-                bool ok = await EnsureJavaAsync();
+                var ok = await EnsureJavaAsync();
                 if (!ok && lblStatus != null)
                     lblStatus.Text = "A Java telepítése sikertelen";
             }
@@ -2546,15 +3347,10 @@ namespace MvpLauncher
             if (e.Data.GetDataPresent(DataFormats.FileDrop))
             {
                 var files = (string[])e.Data.GetData(DataFormats.FileDrop);
-                if (files != null && files.Any(f =>
-                    f.EndsWith(".jar", StringComparison.OrdinalIgnoreCase)))
-                {
-                    e.Effects = DragDropEffects.Copy;
-                }
-                else
-                {
-                    e.Effects = DragDropEffects.None;
-                }
+                e.Effects = files != null && files.Any(f =>
+                    f.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
+                    ? DragDropEffects.Copy
+                    : DragDropEffects.None;
             }
             else
             {
@@ -2574,7 +3370,7 @@ namespace MvpLauncher
 
                 EnsureModsFolderExists();
 
-                int imported = 0;
+                var imported = 0;
                 var importedNames = new List<string>();
 
                 foreach (var file in files)
@@ -2644,11 +3440,13 @@ namespace MvpLauncher
         {
             if (!IsLoaded || _updatingMultiCount || _restoringMultiLaunch) return;
 
-            if (!int.TryParse(txtMultiCount.Text, out int count))
+            if (!int.TryParse(txtMultiCount.Text, out var count))
+            {
+                SyncMultiCountBox();
                 return;
+            }
 
-            if (count < 0) count = 0;
-            if (count > MaxMultiLaunchClients) count = MaxMultiLaunchClients;
+            count = Math.Clamp(count, 0, MaxMultiLaunchClients);
 
             _updatingMultiCount = true;
             if (txtMultiCount.Text != count.ToString())
@@ -2708,7 +3506,7 @@ namespace MvpLauncher
                     : inst.AvailableAccounts[0];
             }
 
-            inst.PropertyChanged += (s, ev) =>
+            inst.PropertyChanged += (_, ev) =>
             {
                 if (ev.PropertyName == nameof(MultiLaunchInstance.SelectedAccount))
                     SaveMultiLaunchToSettings();
@@ -2720,7 +3518,7 @@ namespace MvpLauncher
 
         private void RefreshMultiLaunchIndices()
         {
-            for (int i = 0; i < MultiLaunchInstances.Count; i++)
+            for (var i = 0; i < MultiLaunchInstances.Count; i++)
                 MultiLaunchInstances[i].Index = i + 1;
         }
 
@@ -2812,7 +3610,7 @@ namespace MvpLauncher
                     foreach (var n in sortedNames)
                         inst.AvailableAccounts.Add(n);
 
-                    inst.PropertyChanged += (s, ev) =>
+                    inst.PropertyChanged += (_, ev) =>
                     {
                         if (ev.PropertyName == nameof(MultiLaunchInstance.SelectedAccount))
                             SaveMultiLaunchToSettings();
@@ -2856,10 +3654,12 @@ namespace MvpLauncher
 
         private async Task ModrinthSearchAsync(string query)
         {
+            var token = ++_modrinthSearchToken;
+
             if (string.IsNullOrWhiteSpace(query))
             {
-                ModrinthResults.Clear();
-                ModrinthVersions.Clear();
+                ModrinthResults.ReplaceAll(Array.Empty<ModrinthItem>());
+                ModrinthVersions.ReplaceAll(Array.Empty<ModrinthVersion>());
                 SelectedModrinthItem = null;
                 if (lblModrinthStatus != null) lblModrinthStatus.Text = "";
                 if (lblModrinthEmpty != null)
@@ -2871,18 +3671,20 @@ namespace MvpLauncher
             }
 
             if (lblModrinthStatus != null) lblModrinthStatus.Text = "Keresés...";
-            ModrinthResults.Clear();
-            ModrinthVersions.Clear();
+            ModrinthResults.ReplaceAll(Array.Empty<ModrinthItem>());
+            ModrinthVersions.ReplaceAll(Array.Empty<ModrinthVersion>());
             SelectedModrinthItem = null;
             if (lblModrinthEmpty != null) lblModrinthEmpty.Visibility = Visibility.Collapsed;
 
             try
             {
-                var hits = await _modrinth.SearchAsync(query, "1.19.4", "fabric");
+                var hits = await _modrinth.SearchAsync(query, _gameVersion, SupportedLoader);
 
-                foreach (var hit in hits)
-                {
-                    ModrinthResults.Add(new ModrinthItem
+                // A newer search superseded this one while the request was running.
+                if (token != _modrinthSearchToken) return;
+
+                var results = hits
+                    .Select(hit => new ModrinthItem
                     {
                         ProjectId = hit.ProjectId,
                         Slug = hit.Slug,
@@ -2891,8 +3693,11 @@ namespace MvpLauncher
                         IconUrl = hit.IconUrl,
                         Author = hit.Author,
                         DownloadsText = FormatDownloads(hit.Downloads)
-                    });
-                }
+                    })
+                    .ToList();
+
+                // One reset instead of one layout pass per result card.
+                ModrinthResults.ReplaceAll(results);
 
                 if (lblModrinthStatus != null) lblModrinthStatus.Text = $"{ModrinthResults.Count} találat";
                 if (lblModrinthEmpty != null)
@@ -2904,6 +3709,7 @@ namespace MvpLauncher
             }
             catch (Exception ex)
             {
+                if (token != _modrinthSearchToken) return;
                 if (lblModrinthStatus != null) lblModrinthStatus.Text = $"Hiba: {ex.Message}";
             }
         }
@@ -2915,11 +3721,27 @@ namespace MvpLauncher
             return $"{n}";
         }
 
-        private async void ModrinthResult_Click(object sender, RoutedEventArgs e)
+        private async Task LoadVersionsForSelectedAsync(ModrinthItem item)
         {
-            if (sender is not FrameworkElement el) return;
-            if (el.DataContext is not ModrinthItem item) return;
-            SelectedModrinthItem = item;
+            var token = ++_versionLoadToken;
+            if (lblModrinthStatus != null)
+                lblModrinthStatus.Text = $"{item.Title} verzióinak betöltése...";
+            ModrinthVersions.Clear();
+
+            try
+            {
+                var versions = await _modrinth.GetVersionsAsync(item.ProjectId, _gameVersion, SupportedLoader);
+                if (token != _versionLoadToken) return;
+                ModrinthVersions.ReplaceAll(versions);
+                if (lblModrinthStatus != null)
+                    lblModrinthStatus.Text = $"{item.Title}: {ModrinthVersions.Count} verzió";
+            }
+            catch (Exception ex)
+            {
+                if (token != _versionLoadToken) return;
+                if (lblModrinthStatus != null)
+                    lblModrinthStatus.Text = $"Hiba: {ex.Message}";
+            }
         }
 
         private async void BtnDownloadVersion_Click(object sender, RoutedEventArgs e)
@@ -2927,13 +3749,17 @@ namespace MvpLauncher
             if (sender is not FrameworkElement el) return;
             if (el.Tag is not ModrinthVersion version) return;
 
-            Button? btn = el as Button;
+            var btn = el as Button;
             if (btn != null) btn.IsEnabled = false;
 
             try
             {
-                var progress = new Progress<string>(msg => { if (lblModrinthStatus != null) lblModrinthStatus.Text = msg; });
-                string? downloaded = await _modrinth.DownloadModAsync(version, _modsFolder, progress);
+                var progress = new Progress<string>(msg =>
+                {
+                    if (lblModrinthStatus != null) lblModrinthStatus.Text = msg;
+                });
+
+                var downloaded = await _modrinth.DownloadModAsync(version, _modsFolder, progress);
 
                 if (downloaded != null)
                 {
@@ -2947,17 +3773,19 @@ namespace MvpLauncher
 
                     AddModsToCurrentInstance(new[] { downloadedName });
 
-                    if (lblModrinthStatus != null) lblModrinthStatus.Text = $"Letöltve: {downloadedName}";
+                    if (lblModrinthStatus != null)
+                        lblModrinthStatus.Text = $"Letöltve: {downloadedName}";
                     await LoadModsAsync();
                 }
-                else
+                else if (lblModrinthStatus != null)
                 {
-                    if (lblModrinthStatus != null) lblModrinthStatus.Text = "Letöltés sikertelen";
+                    lblModrinthStatus.Text = "Letöltés sikertelen";
                 }
             }
             catch (Exception ex)
             {
-                if (lblModrinthStatus != null) lblModrinthStatus.Text = $"Hiba: {ex.Message}";
+                if (lblModrinthStatus != null)
+                    lblModrinthStatus.Text = $"Hiba: {ex.Message}";
             }
             finally
             {
@@ -2967,7 +3795,9 @@ namespace MvpLauncher
 
         private async Task<bool> EnsureJavaAsync()
         {
-            if (!string.IsNullOrEmpty(_javaPath) && File.Exists(_javaPath) && JavaManager.IsVersionSufficient(_javaPath))
+            // _javaPath only ever comes from JavaManager, which validates the
+            // version before caching it.
+            if (!string.IsNullOrEmpty(_javaPath) && File.Exists(_javaPath))
                 return true;
 
             _javaPath = await JavaManager.FindJavaAsync();
@@ -3014,7 +3844,7 @@ namespace MvpLauncher
 
                 try
                 {
-                    long totalRamMb = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (1024L * 1024L);
+                    var totalRamMb = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (1024L * 1024L);
                     sb.AppendLine($"Total RAM: {totalRamMb} MB");
                 }
                 catch { }
@@ -3025,16 +3855,15 @@ namespace MvpLauncher
                 {
                     try
                     {
-                        var psi = new ProcessStartInfo
+                        using var proc = Process.Start(new ProcessStartInfo
                         {
                             FileName = _javaPath,
                             Arguments = "-version",
                             RedirectStandardError = true,
                             UseShellExecute = false,
                             CreateNoWindow = true
-                        };
+                        });
 
-                        using var proc = Process.Start(psi);
                         if (proc != null)
                         {
                             var output = proc.StandardError.ReadToEnd();
@@ -3046,6 +3875,8 @@ namespace MvpLauncher
                 }
 
                 sb.AppendLine($"Minecraft path: {_minecraftPath.BasePath}");
+                sb.AppendLine($"Shared path: {_sharedBasePath}");
+                sb.AppendLine($"Game version: {_gameVersion}");
                 sb.AppendLine($"Mods count: {AllMods.Count}");
                 sb.AppendLine($"Selected profile: {_settings.SelectedProfile}");
                 sb.AppendLine($"Selected instance: {_settings.SelectedInstanceProfile}");
@@ -3059,8 +3890,8 @@ namespace MvpLauncher
                         .FirstOrDefault(p => p.Name == SingleInstanceName);
                     var multiProfile = _settings.InstanceProfiles
                         .FirstOrDefault(p => p.Name == MultiInstanceName);
-                    sb.AppendLine($"Single mods count: {singleProfile?.EnabledMods?.Count ?? 0}");
-                    sb.AppendLine($"Multi mods count: {multiProfile?.EnabledMods?.Count ?? 0}");
+                    sb.AppendLine($"Single mods count: {(singleProfile != null ? GetVersionEnabledMods(singleProfile, _gameVersion).Count : 0)}");
+                    sb.AppendLine($"Multi mods count: {(multiProfile != null ? GetVersionEnabledMods(multiProfile, _gameVersion).Count : 0)}");
                 }
                 catch { }
 
@@ -3068,7 +3899,8 @@ namespace MvpLauncher
                 sb.AppendLine("=== End ===");
 
                 Clipboard.SetText(sb.ToString());
-                if (lblStatus != null) lblStatus.Text = "Rendszerinformáció a vágólapra másolva!";
+                if (lblStatus != null)
+                    lblStatus.Text = "Rendszerinformáció a vágólapra másolva!";
             }
             catch (Exception ex)
             {
@@ -3076,23 +3908,104 @@ namespace MvpLauncher
             }
         }
 
+        private async Task<MSession> ResolveSessionAsync(string accountName)
+        {
+            var profile = _settings.Profiles.FirstOrDefault(p => p.Name == accountName);
+
+            if (profile != null && profile.Type == "Microsoft" && _loginHandler != null)
+            {
+                try
+                {
+                    var accounts = _loginHandler.AccountManager.GetAccounts();
+                    var target = accounts.FirstOrDefault(a => a.Identifier == profile.Uuid);
+                    if (target != null)
+                    {
+                        var session = await _loginHandler.Authenticate(target);
+                        if (session != null) return session;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"[Auth] '{accountName}' hiba: {ex.Message}");
+                }
+            }
+
+            return MSession.CreateOfflineSession(accountName)!;
+        }
+
+        private string GetLaunchJavaPath()
+        {
+            var path = _javaPath ?? "";
+            if (path.EndsWith("java.exe", StringComparison.OrdinalIgnoreCase))
+            {
+                var javaw = path[..^8] + "javaw.exe";
+                if (File.Exists(javaw)) return javaw;
+            }
+            return path;
+        }
+
+        private MLaunchOption BuildLaunchOption(MSession session, int ramMb)
+        {
+            var jvmArgs = BuildJavaArguments();
+            jvmArgs.Add($"-Dfabric.addMods={_cacheManager.CacheFolderPath}");
+
+            var mArgs = new MArgument[jvmArgs.Count];
+            for (var i = 0; i < jvmArgs.Count; i++)
+                mArgs[i] = new MArgument(jvmArgs[i]);
+
+            return new MLaunchOption
+            {
+                MaximumRamMb = ramMb,
+                Session = session,
+                JavaPath = GetLaunchJavaPath(),
+                ExtraJvmArguments = mArgs
+            };
+        }
+
+        private void AttachExitHandler(Process process, string behavior, bool showOnExit)
+        {
+            process.EnableRaisingEvents = true;
+            process.Exited += (_, _) => _ = Dispatcher.InvokeAsync(() =>
+            {
+                if (_isClosed) return;
+
+                if (behavior == "Close")
+                {
+                    Application.Current.Shutdown();
+                }
+                else if (behavior == "Hide")
+                {
+                    Show();
+                    WindowState = WindowState.Normal;
+                    Activate();
+                    if (lblStatus != null) lblStatus.Text = "A játék bezárult. Cache törölve.";
+                    SetUIEnabled(true);
+                }
+                else
+                {
+                    if (lblStatus != null) lblStatus.Text = "A játék bezárult. Cache törölve.";
+                    SetUIEnabled(true);
+                }
+            });
+        }
+
         private async Task<Process?> CreateAndStartGameAsync(
-            string username,
             string accountName,
             int ramMb,
             string fabricVersionName,
             bool attachExitHandler,
-            string behavior)
+            string behavior,
+            bool showOnExit = false)
         {
             var launcher = new MinecraftLauncher(_minecraftPath);
 
-            bool skipProgress = ShouldSkipAssetProgress(fabricVersionName);
+            var skipProgress = ShouldSkipAssetProgress(fabricVersionName);
 
-            launcher.FileProgressChanged += (s, args) =>
+            launcher.FileProgressChanged += (_, args) =>
             {
                 if (skipProgress) return;
 
-                double pct = args.TotalTasks > 0
+                var pct = args.TotalTasks > 0
                     ? (double)args.ProgressedTasks / args.TotalTasks * 100.0
                     : 0;
 
@@ -3107,54 +4020,10 @@ namespace MvpLauncher
                 });
             };
 
-            MSession? session = null;
-
-            var selectedProfile = _settings.Profiles.FirstOrDefault(p => p.Name == accountName);
-
-            if (selectedProfile != null && selectedProfile.Type == "Microsoft" && _loginHandler != null)
-            {
-                try
-                {
-                    var accounts = _loginHandler.AccountManager.GetAccounts();
-                    var targetAccount = accounts.FirstOrDefault(a => a.Identifier == selectedProfile.Uuid);
-                    if (targetAccount != null)
-                        session = await _loginHandler.Authenticate(targetAccount);
-                }
-                catch (Exception ex)
-                {
-                    Debug.WriteLine($"[MultiLaunch] Auth hiba ({accountName}): {ex.Message}");
-                }
-            }
-
-            if (session == null)
-                session = MSession.CreateOfflineSession(username)!;
-
-            string javaPathForLaunch = _javaPath ?? "";
-            if (!string.IsNullOrEmpty(javaPathForLaunch) &&
-                javaPathForLaunch.EndsWith("java.exe", StringComparison.OrdinalIgnoreCase))
-            {
-                var javawPath = javaPathForLaunch.Substring(0, javaPathForLaunch.Length - 8) + "javaw.exe";
-                if (File.Exists(javawPath))
-                    javaPathForLaunch = javawPath;
-            }
-
-            var jvmArgs = BuildJavaArguments();
-            jvmArgs.Add($"-Dfabric.addMods={_cacheManager.CacheFolderPath}");
-
-            var mArgs = new MArgument[jvmArgs.Count];
-            for (int i = 0; i < jvmArgs.Count; i++)
-                mArgs[i] = new MArgument(jvmArgs[i]);
-
-            var launchOption = new MLaunchOption
-            {
-                MaximumRamMb = ramMb,
-                Session = session,
-                JavaPath = javaPathForLaunch,
-                ExtraJvmArguments = mArgs
-            };
+            var session = await ResolveSessionAsync(accountName);
+            var launchOption = BuildLaunchOption(session, ramMb);
 
             var process = await launcher.CreateProcessAsync(fabricVersionName, launchOption);
-
             if (process == null)
                 throw new InvalidOperationException("Nem sikerült létrehozni a játék folyamatot.");
 
@@ -3170,37 +4039,28 @@ namespace MvpLauncher
             catch { }
 
             if (attachExitHandler)
-            {
-                process.EnableRaisingEvents = true;
-                process.Exited += (s2, ev) =>
-                {
-                    _ = Dispatcher.InvokeAsync(() =>
-                    {
-                        if (_isClosed) return;
-
-                        if (behavior == "Close")
-                        {
-                            Application.Current.Shutdown();
-                        }
-                        else if (behavior == "Hide")
-                        {
-                            Show();
-                            WindowState = WindowState.Normal;
-                            Activate();
-                            if (lblStatus != null) lblStatus.Text = "A játék bezárult. Cache törölve.";
-                            SetUIEnabled(true);
-                        }
-                        else
-                        {
-                            if (lblStatus != null) lblStatus.Text = "A játék bezárult. Cache törölve.";
-                            SetUIEnabled(true);
-                        }
-                    });
-                };
-            }
+                AttachExitHandler(process, behavior, showOnExit);
 
             process.Start();
             return process;
+        }
+
+        private void SetUIEnabled(bool enabled)
+        {
+            if (btnPlay != null) btnPlay.IsEnabled = enabled;
+            if (btnToggleMods != null) btnToggleMods.IsEnabled = enabled;
+            if (btnSettings != null) btnSettings.IsEnabled = enabled;
+            if (cmbProfiles != null) cmbProfiles.IsEnabled = enabled;
+            if (btnAddProfile != null) btnAddProfile.IsEnabled = enabled;
+            if (btnAddMicrosoft != null) btnAddMicrosoft.IsEnabled = enabled;
+            if (btnModrinthSearch != null) btnModrinthSearch.IsEnabled = enabled;
+            if (btnCheckUpdate != null) btnCheckUpdate.IsEnabled = enabled;
+            if (cmbInstanceSelector != null) cmbInstanceSelector.IsEnabled = enabled;
+            if (cmbGameVersion != null) cmbGameVersion.IsEnabled = enabled;
+            if (btnDeleteProfile != null) btnDeleteProfile.IsEnabled = enabled;
+            if (btnLaunchMultiple != null) btnLaunchMultiple.IsEnabled = enabled;
+            if (btnInstallJava != null) btnInstallJava.IsEnabled = enabled;
+            if (btnOpenModsFolder != null) btnOpenModsFolder.IsEnabled = enabled;
         }
 
         private async void BtnLaunchMultiple_Click(object sender, RoutedEventArgs e)
@@ -3218,7 +4078,7 @@ namespace MvpLauncher
                 return;
             }
 
-            int ramMb = (int)sldRam.Value;
+            var ramMb = (int)sldRam.Value;
 
             SetUIEnabled(false);
             if (btnLaunchMultiple != null) btnLaunchMultiple.IsEnabled = false;
@@ -3233,8 +4093,6 @@ namespace MvpLauncher
                 if (!await EnsureJavaAsync())
                 {
                     if (lblStatus != null) lblStatus.Text = "Java nem elérhető — próbáld újra pár perc múlva.";
-                    SetUIEnabled(true);
-                    if (btnLaunchMultiple != null) btnLaunchMultiple.IsEnabled = true;
                     return;
                 }
 
@@ -3244,7 +4102,7 @@ namespace MvpLauncher
                     Debug.WriteLine($"[CacheMod] {msg}");
                 });
 
-                bool cacheOk = await _cacheManager.PrepareAsync(cacheProgress);
+                var cacheOk = await _cacheManager.PrepareAsync(cacheProgress);
 
                 if (!cacheOk)
                 {
@@ -3257,16 +4115,14 @@ namespace MvpLauncher
                     if (result == MessageBoxResult.No)
                     {
                         if (lblStatus != null) lblStatus.Text = "Indítás megszakítva.";
-                        SetUIEnabled(true);
-                        if (btnLaunchMultiple != null) btnLaunchMultiple.IsEnabled = true;
                         return;
                     }
                 }
 
                 if (lblStatus != null) lblStatus.Text = "Fabric loader telepítése...";
-                string fabricVersionName = await GetOrInstallFabricVersionAsync();
+                var fabricVersionName = await GetOrInstallFabricVersionAsync();
 
-                int launched = 0;
+                var launched = 0;
 
                 foreach (var inst in instances)
                 {
@@ -3275,21 +4131,15 @@ namespace MvpLauncher
                         if (lblStatus != null) lblStatus.Text = $"Indítás: {inst.SelectedAccount}...";
 
                         await CreateAndStartGameAsync(
-                            inst.SelectedAccount,
-                            inst.SelectedAccount,
-                            ramMb,
-                            fabricVersionName,
-                            attachExitHandler: false,
-                            behavior: "Nothing");
+                            inst.SelectedAccount, ramMb, fabricVersionName,
+                            attachExitHandler: false, behavior: "Nothing");
 
                         launched++;
-
                         await Task.Delay(1500);
                     }
                     catch (Exception ex)
                     {
-                        Debug.WriteLine(
-                            $"[MultiLaunch] '{inst.SelectedAccount}' indítási hiba: {ex.Message}");
+                        Debug.WriteLine($"[MultiLaunch] '{inst.SelectedAccount}' indítási hiba: {ex.Message}");
                     }
                 }
 
@@ -3317,7 +4167,7 @@ namespace MvpLauncher
         {
             SwitchToInstance(SingleInstanceName);
 
-            string username = _settings.SelectedProfile;
+            var username = _settings.SelectedProfile;
 
             if (string.IsNullOrEmpty(username))
             {
@@ -3326,7 +4176,7 @@ namespace MvpLauncher
                 return;
             }
 
-            int ramMb = (int)sldRam.Value;
+            var ramMb = (int)sldRam.Value;
 
             SetUIEnabled(false);
             SetProgress(0, smooth: false);
@@ -3350,7 +4200,7 @@ namespace MvpLauncher
                     Debug.WriteLine($"[CacheMod] {msg}");
                 });
 
-                bool cacheOk = await _cacheManager.PrepareAsync(cacheProgress);
+                var cacheOk = await _cacheManager.PrepareAsync(cacheProgress);
 
                 if (!cacheOk)
                 {
@@ -3369,143 +4219,15 @@ namespace MvpLauncher
                 }
 
                 if (lblStatus != null) lblStatus.Text = "Fabric loader telepítése...";
-                string fabricVersionName = await GetOrInstallFabricVersionAsync();
+                var fabricVersionName = await GetOrInstallFabricVersionAsync();
 
                 if (lblStatus != null) lblStatus.Text = "Bejelentkezés...";
 
-                string behavior = _settings.LauncherBehavior;
+                var behavior = _settings.LauncherBehavior;
 
-                var selectedProfile = _settings.Profiles.FirstOrDefault(p => p.Name == username);
-
-                MSession? session = null;
-
-                if (selectedProfile != null && selectedProfile.Type == "Microsoft" && _loginHandler != null)
-                {
-                    try
-                    {
-                        var accounts = _loginHandler.AccountManager.GetAccounts();
-                        var targetAccount = accounts.FirstOrDefault(a => a.Identifier == selectedProfile.Uuid);
-
-                        if (targetAccount != null)
-                            session = await _loginHandler.Authenticate(targetAccount);
-
-                        if (session == null)
-                            session = await _loginHandler.Authenticate();
-                    }
-                    catch (Exception ex)
-                    {
-                        var result = MessageBox.Show(
-                            $"Microsoft bejelentkezés sikertelen:\n{ex.Message}\n\nOffline módban folytatod?",
-                            "Bejelentkezés hiba",
-                            MessageBoxButton.YesNo,
-                            MessageBoxImage.Warning);
-
-                        if (result == MessageBoxResult.No)
-                        {
-                            if (lblStatus != null) lblStatus.Text = "Indítás megszakítva.";
-                            SetUIEnabled(true);
-                            return;
-                        }
-                    }
-                }
-
-                if (session == null)
-                    session = MSession.CreateOfflineSession(username)!;
-
-                if (lblStatus != null) lblStatus.Text = "Játék indítása...";
-
-                string javaPathForLaunch = _javaPath ?? "";
-                if (!string.IsNullOrEmpty(javaPathForLaunch) &&
-                    javaPathForLaunch.EndsWith("java.exe", StringComparison.OrdinalIgnoreCase))
-                {
-                    var javawPath = javaPathForLaunch.Substring(0, javaPathForLaunch.Length - 8) + "javaw.exe";
-                    if (File.Exists(javawPath))
-                        javaPathForLaunch = javawPath;
-                }
-
-                var jvmArgs = BuildJavaArguments();
-                jvmArgs.Add($"-Dfabric.addMods={_cacheManager.CacheFolderPath}");
-
-                var mArgs = new MArgument[jvmArgs.Count];
-                for (int i = 0; i < jvmArgs.Count; i++)
-                    mArgs[i] = new MArgument(jvmArgs[i]);
-
-                var launchOption = new MLaunchOption
-                {
-                    MaximumRamMb = ramMb,
-                    Session = session,
-                    JavaPath = javaPathForLaunch,
-                    ExtraJvmArguments = mArgs
-                };
-
-                var launcher = new MinecraftLauncher(_minecraftPath);
-
-                bool skipProgress = ShouldSkipAssetProgress(fabricVersionName);
-
-                launcher.FileProgressChanged += (s, args) =>
-                {
-                    if (skipProgress) return;
-
-                    double pct = args.TotalTasks > 0
-                        ? (double)args.ProgressedTasks / args.TotalTasks * 100.0
-                        : 0;
-
-                    _ = Dispatcher.InvokeAsync(() =>
-                    {
-                        if (progressBar != null) progressBar.Value = pct;
-                        if (lblPercent != null) lblPercent.Text = $"{pct:0}%";
-                        if (lblStatus != null)
-                            lblStatus.Text = string.IsNullOrEmpty(args.Name)
-                                ? "Letöltés"
-                                : $"Letöltés: {args.Name}";
-                    });
-                };
-
-                var process = await launcher.CreateProcessAsync(fabricVersionName, launchOption);
-
-                if (process == null)
-                    throw new InvalidOperationException("Nem sikerült létrehozni a játék folyamatot.");
-
-                if (!skipProgress)
-                    MarkAssetsChecked(fabricVersionName);
-
-                process.EnableRaisingEvents = true;
-
-                try
-                {
-                    process.StartInfo.CreateNoWindow = true;
-                    process.StartInfo.WindowStyle = ProcessWindowStyle.Hidden;
-                    process.StartInfo.UseShellExecute = false;
-                }
-                catch { }
-
-                process.Exited += (s2, ev) =>
-                {
-                    _ = Dispatcher.InvokeAsync(() =>
-                    {
-                        if (_isClosed) return;
-
-                        if (behavior == "Close")
-                        {
-                            Application.Current.Shutdown();
-                        }
-                        else if (behavior == "Hide")
-                        {
-                            Show();
-                            WindowState = WindowState.Normal;
-                            Activate();
-                            if (lblStatus != null) lblStatus.Text = "A játék bezárult. Cache törölve.";
-                            SetUIEnabled(true);
-                        }
-                        else
-                        {
-                            if (lblStatus != null) lblStatus.Text = "A játék bezárult. Cache törölve.";
-                            SetUIEnabled(true);
-                        }
-                    });
-                };
-
-                process.Start();
+                var process = await CreateAndStartGameAsync(
+                    username, ramMb, fabricVersionName,
+                    attachExitHandler: true, behavior: behavior);
 
                 gameStartupSw.Stop();
                 if (lblGameStartupTime != null)
@@ -3538,21 +4260,55 @@ namespace MvpLauncher
             SelectedModrinthItem = null;
         }
 
-        private void SetUIEnabled(bool enabled)
+        private static string GetStringProperty(object obj, string propertyName)
         {
-            if (btnPlay != null) btnPlay.IsEnabled = enabled;
-            if (btnToggleMods != null) btnToggleMods.IsEnabled = enabled;
-            if (btnSettings != null) btnSettings.IsEnabled = enabled;
-            if (cmbProfiles != null) cmbProfiles.IsEnabled = enabled;
-            if (btnAddProfile != null) btnAddProfile.IsEnabled = enabled;
-            if (btnAddMicrosoft != null) btnAddMicrosoft.IsEnabled = enabled;
-            if (btnModrinthSearch != null) btnModrinthSearch.IsEnabled = enabled;
-            if (btnCheckUpdate != null) btnCheckUpdate.IsEnabled = enabled;
-            if (cmbInstanceSelector != null) cmbInstanceSelector.IsEnabled = enabled;
-            if (btnDeleteProfile != null) btnDeleteProfile.IsEnabled = enabled;
-            if (btnLaunchMultiple != null) btnLaunchMultiple.IsEnabled = enabled;
-            if (btnInstallJava != null) btnInstallJava.IsEnabled = enabled;
-            if (btnOpenModsFolder != null) btnOpenModsFolder.IsEnabled = enabled;
+            try
+            {
+                var prop = obj.GetType().GetProperty(propertyName);
+                if (prop != null)
+                {
+                    var value = prop.GetValue(obj);
+                    if (value is string s && !string.IsNullOrEmpty(s))
+                        return s;
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        private static bool TryRemoveAccount(object accountManager, object account)
+        {
+            if (accountManager == null || account == null) return false;
+
+            var methodNames = new[] { "RemoveAccount", "Remove", "DeleteAccount", "Delete", "Unregister", "RemoveAccountAsync" };
+
+            foreach (var methodName in methodNames)
+            {
+                try
+                {
+                    foreach (var method in accountManager.GetType().GetMethods())
+                    {
+                        if (method.Name != methodName) continue;
+                        var parameters = method.GetParameters();
+                        if (parameters.Length != 1) continue;
+                        if (!parameters[0].ParameterType.IsInstanceOfType(account)) continue;
+
+                        method.Invoke(accountManager, new[] { account });
+
+                        try
+                        {
+                            accountManager.GetType().GetMethod("SaveAccounts")
+                                ?.Invoke(accountManager, null);
+                        }
+                        catch { }
+
+                        return true;
+                    }
+                }
+                catch { }
+            }
+
+            return false;
         }
 
         protected void OnPropertyChanged(string? name = null)

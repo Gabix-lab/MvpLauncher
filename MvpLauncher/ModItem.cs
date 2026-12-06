@@ -18,7 +18,7 @@ namespace MvpLauncher
         private string _iconUrl = "";
         private string _downloadsText = "-";
         private string _updatedText = "-";
-        private string _gameVersionText = "1.19.4";
+        private string _gameVersionText = GameInstance.DefaultGameVersion;
         private string? _lockReason;
 
         public string DisplayName { get; set; } = "";

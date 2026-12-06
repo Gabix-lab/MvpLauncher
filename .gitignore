@@ -3,7 +3,11 @@
 ##
 ## Get latest from https://github.com/github/gitignore/blob/master/VisualStudio.gitignore
 
-# User-specific files
+## A Discord bot sajat repoban el (github.com/Gabix-lab/DC_bot),
+## ne kerulje be beagyazott repokent a launcher repoba.
+DC_bot/
+
+## User-specific files
 *.rsuser
 *.suo
 *.user

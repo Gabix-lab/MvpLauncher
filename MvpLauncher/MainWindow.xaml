@@ -10,9 +10,11 @@
         Drop="Window_Drop"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display"
         FontFamily="Segoe UI">
 
     <Window.Resources>
+
         <local:InverseBoolConverter x:Key="InverseBoolConverter"/>
         <local:LockedToGrayConverter x:Key="LockedToGrayConverter"/>
 
@@ -69,7 +71,8 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="CheckBox">
                         <Border x:Name="SwitchBorder" Width="42" Height="22"
-                                CornerRadius="11" Background="{DynamicResource ClrSurfaceHover}">
+                                CornerRadius="11"
+                                Background="{DynamicResource ClrSurfaceHover}">
                             <Ellipse x:Name="Knob" Width="16" Height="16"
                                      HorizontalAlignment="Left" Margin="3,0,0,0"
                                      Fill="{DynamicResource ClrTextMuted}"/>
@@ -79,8 +82,7 @@
                                 <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
                                 <Setter TargetName="Knob" Property="Margin" Value="0,0,3,0"/>
                                 <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource ClrTextPrimary}"/>
-                                <Setter TargetName="SwitchBorder" Property="Background"
-                                        Value="{DynamicResource ClrAccentLight}"/>
+                                <Setter TargetName="SwitchBorder" Property="Background" Value="{DynamicResource ClrAccentLight}"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="SwitchBorder" Property="Opacity" Value="0.4"/>
@@ -469,7 +471,8 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Thumb">
-                        <Border x:Name="ThumbBorder" Background="{DynamicResource ClrSurfaceHover}" CornerRadius="4" Margin="2,2"/>
+                        <Border x:Name="ThumbBorder" Background="{DynamicResource ClrSurfaceHover}"
+                                CornerRadius="4" Margin="2,2"/>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="ThumbBorder" Property="Background" Value="{DynamicResource ClrBorderHover}"/>
@@ -534,9 +537,11 @@
                 </Trigger>
             </Style.Triggers>
         </Style>
+
     </Window.Resources>
 
     <Grid>
+
         <Grid IsHitTestVisible="False" ClipToBounds="True" Background="{DynamicResource ClrWindowBg}">
             <Ellipse Width="600" Height="600" HorizontalAlignment="Left" VerticalAlignment="Top"
                      Margin="-250,-250,0,0" Opacity="0.15">
@@ -546,9 +551,6 @@
                         <GradientStop Color="#00000000" Offset="1"/>
                     </RadialGradientBrush>
                 </Ellipse.Fill>
-                <Ellipse.Effect>
-                    <BlurEffect Radius="100"/>
-                </Ellipse.Effect>
             </Ellipse>
 
             <Ellipse Width="500" Height="500" HorizontalAlignment="Right" VerticalAlignment="Bottom"
@@ -559,9 +561,6 @@
                         <GradientStop Color="#00000000" Offset="1"/>
                     </RadialGradientBrush>
                 </Ellipse.Fill>
-                <Ellipse.Effect>
-                    <BlurEffect Radius="100"/>
-                </Ellipse.Effect>
             </Ellipse>
 
             <Rectangle Opacity="0.03">
@@ -700,7 +699,8 @@
                                             </StackPanel>
                                         </Border>
                                         <Border x:Name="UpdateBadge" Width="14" Height="14" CornerRadius="7"
-                                                Background="{DynamicResource ClrDanger}" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                Background="{DynamicResource ClrDanger}"
+                                                HorizontalAlignment="Right" VerticalAlignment="Top"
                                                 Margin="6,6,0,0" Visibility="Collapsed"
                                                 BorderBrush="{DynamicResource ClrSidebarBg}" BorderThickness="2"/>
                                     </Grid>
@@ -733,7 +733,9 @@
                         CornerRadius="16" Padding="18,14" Margin="0,0,0,16">
                     <Grid>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <Border Width="36" Height="36" CornerRadius="10" Background="{StaticResource AccentGradient}" Margin="0,0,12,0">
+                            <Border Width="36" Height="36" CornerRadius="10"
+                                    Background="{StaticResource AccentGradient}"
+                                    Margin="0,0,12,0">
                                 <Border.Effect>
                                     <DropShadowEffect Color="#2563EB" BlurRadius="14" ShadowDepth="0" Opacity="0.5"/>
                                 </Border.Effect>
@@ -742,31 +744,54 @@
                             </Border>
                             <StackPanel VerticalAlignment="Center">
                                 <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="MVP LAUNCHER" Foreground="{DynamicResource ClrTextPrimary}" FontSize="17" FontWeight="Bold"/>
-                                    <Border Background="{DynamicResource ClrSurface}" CornerRadius="5" Padding="6,2" Margin="10,0,0,0" VerticalAlignment="Center">
-                                        <TextBlock x:Name="lblHeaderVersion" Text="v1.0.22" Foreground="{DynamicResource ClrAccentLight}" FontSize="9" FontWeight="Bold"/>
+                                    <TextBlock Text="MVP LAUNCHER"
+                                               Foreground="{DynamicResource ClrTextPrimary}"
+                                               FontSize="17" FontWeight="Bold"/>
+                                    <Border Background="{DynamicResource ClrSurface}" CornerRadius="5"
+                                            Padding="6,2" Margin="10,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="lblHeaderVersion" Text="v1.0.22"
+                                                   Foreground="{DynamicResource ClrAccentLight}"
+                                                   FontSize="9" FontWeight="Bold"/>
                                     </Border>
                                 </StackPanel>
                                 <TextBlock Text="Zárt verziós hordozható környezet"
-                                           Foreground="{DynamicResource ClrTextMuted}" FontSize="10" Margin="0,2,0,0"/>
+                                           Foreground="{DynamicResource ClrTextMuted}"
+                                           FontSize="10" Margin="0,2,0,0"/>
                             </StackPanel>
                         </StackPanel>
 
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                            <Border Background="{DynamicResource ClrCardBgDeep}" BorderBrush="{DynamicResource ClrBorder}" BorderThickness="1"
+                            <Border Background="{DynamicResource ClrCardBgDeep}"
+                                    BorderBrush="{DynamicResource ClrBorder}" BorderThickness="1"
                                     CornerRadius="10" Padding="10,6" Margin="0,0,14,0">
                                 <StackPanel Orientation="Horizontal">
-                                    <Ellipse Width="8" Height="8" Fill="{DynamicResource ClrSuccess}" VerticalAlignment="Center" Margin="0,0,8,0">
+                                    <Ellipse Width="8" Height="8" Fill="{DynamicResource ClrSuccess}"
+                                             VerticalAlignment="Center" Margin="0,0,8,0">
                                         <Ellipse.Effect>
                                             <DropShadowEffect Color="#22C55E" BlurRadius="6" ShadowDepth="0" Opacity="1"/>
                                         </Ellipse.Effect>
                                     </Ellipse>
-                                    <TextBlock Text="1.19.4 Fabric" Foreground="{DynamicResource ClrTextSecondary}" FontSize="10" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="lblHeaderGameVersion" Text="1.19.4 Fabric"
+                                               Foreground="{DynamicResource ClrTextSecondary}"
+                                               FontSize="10" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </Border>
 
-                            <TextBlock Text="INSTANCE" Foreground="{DynamicResource ClrTextDim}" FontSize="10" FontWeight="Bold"
+                            <TextBlock Text="VERZIÓ"
+                                       Foreground="{DynamicResource ClrTextDim}"
+                                       FontSize="10" FontWeight="Bold"
                                        VerticalAlignment="Center" Margin="0,0,10,0"/>
+
+                            <ComboBox x:Name="cmbGameVersion" Width="120" Height="38"
+                                      FontSize="13" FontWeight="SemiBold"
+                                      Margin="0,0,16,0"
+                                      SelectionChanged="CmbGameVersion_SelectionChanged"/>
+
+                            <TextBlock Text="INSTANCE"
+                                       Foreground="{DynamicResource ClrTextDim}"
+                                       FontSize="10" FontWeight="Bold"
+                                       VerticalAlignment="Center" Margin="0,0,10,0"/>
+
                             <ComboBox x:Name="cmbInstanceSelector" Width="200" Height="38"
                                       FontSize="13" FontWeight="SemiBold"
                                       SelectedIndex="0"
@@ -779,6 +804,7 @@
                 </Border>
 
                 <Grid Grid.Row="1">
+
                     <Border x:Name="MainView"
                             Background="{DynamicResource ClrCardBg}"
                             BorderBrush="{DynamicResource ClrBorder}"
@@ -787,9 +813,6 @@
                             Padding="24"
                             HorizontalAlignment="Stretch"
                             MaxWidth="1200">
-                        <Border.Effect>
-                            <DropShadowEffect Color="Black" BlurRadius="40" ShadowDepth="0" Opacity="0.3"/>
-                        </Border.Effect>
 
                         <ScrollViewer VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled"
@@ -798,24 +821,31 @@
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="20"/>
-                                    <ColumnDefinition Width="290"/>
+                                    <ColumnDefinition Width="16"/>
+                                    <ColumnDefinition Width="400"/>
                                 </Grid.ColumnDefinitions>
 
-                                <StackPanel Grid.Column="0">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Top">
+
                                     <Border Background="{DynamicResource ClrCardBgDeep}"
                                             BorderBrush="{DynamicResource ClrBorder}" BorderThickness="1"
                                             CornerRadius="16" Padding="18" Margin="0,0,0,12">
                                         <StackPanel>
                                             <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
-                                                <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource ClrSurface}" Margin="0,0,12,0">
+                                                <Border Width="34" Height="34" CornerRadius="10"
+                                                        Background="{DynamicResource ClrSurface}"
+                                                        Margin="0,0,12,0">
                                                     <TextBlock Text="&#xE77B;" FontFamily="Segoe MDL2 Assets" FontSize="16"
                                                                HorizontalAlignment="Center" VerticalAlignment="Center"
                                                                Foreground="{DynamicResource ClrTextSecondary}"/>
                                                 </Border>
                                                 <StackPanel VerticalAlignment="Center">
-                                                    <TextBlock Text="FELHASZNÁLÓ" Foreground="{DynamicResource ClrTextDim}" FontSize="9" FontWeight="Bold"/>
-                                                    <TextBlock Text="Válassz vagy hozz létre profilt" Foreground="{DynamicResource ClrTextMuted}" FontSize="11" Margin="0,2,0,0"/>
+                                                    <TextBlock Text="FELHASZNÁLÓ"
+                                                               Foreground="{DynamicResource ClrTextDim}"
+                                                               FontSize="9" FontWeight="Bold"/>
+                                                    <TextBlock Text="Válassz vagy hozz létre profilt"
+                                                               Foreground="{DynamicResource ClrTextMuted}"
+                                                               FontSize="11" Margin="0,2,0,0"/>
                                                 </StackPanel>
                                             </StackPanel>
 
@@ -868,222 +898,44 @@
                                             <ColumnDefinition Width="*"/>
                                         </Grid.ColumnDefinitions>
 
-                                        <Border Grid.Column="0" Background="{DynamicResource ClrCardBgDeep}" BorderBrush="{DynamicResource ClrBorder}"
+                                        <Border Grid.Column="0" Background="{DynamicResource ClrCardBgDeep}"
+                                                BorderBrush="{DynamicResource ClrBorder}"
                                                 BorderThickness="1" CornerRadius="14" Padding="14,11">
                                             <StackPanel>
                                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                                    <TextBlock Text="&#xE7B8;" FontFamily="Segoe MDL2 Assets" FontSize="14" Margin="0,0,8,0"
-                                                               VerticalAlignment="Center"
+                                                    <TextBlock Text="&#xE7B8;" FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                                               Margin="0,0,8,0" VerticalAlignment="Center"
                                                                Foreground="{DynamicResource ClrTextMuted}"/>
                                                     <TextBlock Text="VERZIÓ &amp; LOADER"
                                                                Foreground="{DynamicResource ClrTextDim}"
                                                                FontSize="9" FontWeight="Bold"
                                                                VerticalAlignment="Center"/>
                                                 </StackPanel>
-                                                <TextBlock Text="1.19.4 Fabric"
+                                                <TextBlock x:Name="lblGameVersionDisplay" Text="1.19.4 Fabric"
                                                            Foreground="{DynamicResource ClrTextPrimary}"
                                                            FontSize="16" FontWeight="Bold"/>
                                             </StackPanel>
                                         </Border>
 
-                                        <Border Grid.Column="2" Background="{DynamicResource ClrCardBgDeep}" BorderBrush="{DynamicResource ClrBorder}"
+                                        <Border Grid.Column="2" Background="{DynamicResource ClrCardBgDeep}"
+                                                BorderBrush="{DynamicResource ClrBorder}"
                                                 BorderThickness="1" CornerRadius="14" Padding="14,11">
                                             <StackPanel>
                                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                                    <TextBlock Text="&#xE790;" FontFamily="Segoe MDL2 Assets" FontSize="14" Margin="0,0,8,0"
-                                                               VerticalAlignment="Center"
+                                                    <TextBlock Text="&#xE790;" FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                                               Margin="0,0,8,0" VerticalAlignment="Center"
                                                                Foreground="{DynamicResource ClrTextMuted}"/>
                                                     <TextBlock Text="TÉMA"
                                                                Foreground="{DynamicResource ClrTextDim}"
                                                                FontSize="9" FontWeight="Bold"
                                                                VerticalAlignment="Center"/>
                                                 </StackPanel>
-                                                <TextBlock x:Name="lblThemeDisplay"
-                                                           Text="Rendszer"
+                                                <TextBlock x:Name="lblThemeDisplay" Text="Rendszer"
                                                            Foreground="{DynamicResource ClrTextPrimary}"
                                                            FontSize="16" FontWeight="Bold"/>
                                             </StackPanel>
                                         </Border>
                                     </Grid>
-
-                                    <Border Background="{DynamicResource ClrCardBgDeep}" BorderBrush="{DynamicResource ClrBorder}"
-                                            BorderThickness="1" CornerRadius="16" Padding="18" Margin="0,0,0,12">
-                                        <StackPanel>
-                                            <Grid>
-                                                <StackPanel Orientation="Horizontal">
-                                                    <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource ClrSurface}" Margin="0,0,12,0">
-                                                        <TextBlock Text="&#xE716;" FontFamily="Segoe MDL2 Assets" FontSize="16"
-                                                                   HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                                   Foreground="{DynamicResource ClrTextSecondary}"/>
-                                                    </Border>
-                                                    <StackPanel VerticalAlignment="Center">
-                                                        <TextBlock Text="Több kliens indítása"
-                                                                   Foreground="{DynamicResource ClrTextPrimary}"
-                                                                   FontSize="14" FontWeight="Bold"/>
-                                                        <TextBlock Text="Válaszd ki, mely fiókokkal induljanak a kliensek egyszerre."
-                                                                   Foreground="{DynamicResource ClrTextMuted}"
-                                                                   FontSize="10" Margin="0,2,0,0"/>
-                                                    </StackPanel>
-                                                </StackPanel>
-                                                <ToggleButton x:Name="chkMultiLaunchExpand"
-                                                              Width="34" Height="34" Cursor="Hand"
-                                                              HorizontalAlignment="Right" VerticalAlignment="Center">
-                                                    <ToggleButton.Template>
-                                                        <ControlTemplate TargetType="ToggleButton">
-                                                            <Border x:Name="ExpandBorder" Background="{DynamicResource ClrSurface}" CornerRadius="10">
-                                                                <TextBlock x:Name="Arrow" Text="&#xE70D;"
-                                                                           FontFamily="Segoe MDL2 Assets"
-                                                                           FontSize="12"
-                                                                           Foreground="{DynamicResource ClrTextSecondary}"
-                                                                           HorizontalAlignment="Center"
-                                                                           VerticalAlignment="Center"/>
-                                                            </Border>
-                                                            <ControlTemplate.Triggers>
-                                                                <Trigger Property="IsMouseOver" Value="True">
-                                                                    <Setter TargetName="ExpandBorder" Property="Background" Value="{DynamicResource ClrSurfaceHover}"/>
-                                                                </Trigger>
-                                                                <Trigger Property="IsChecked" Value="False">
-                                                                    <Setter TargetName="Arrow" Property="Text" Value="&#xE76C;"/>
-                                                                </Trigger>
-                                                            </ControlTemplate.Triggers>
-                                                        </ControlTemplate>
-                                                    </ToggleButton.Template>
-                                                </ToggleButton>
-                                            </Grid>
-
-                                            <StackPanel Margin="0,16,0,0">
-                                                <StackPanel.Style>
-                                                    <Style TargetType="StackPanel">
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsChecked, ElementName=chkMultiLaunchExpand}" Value="False">
-                                                                <Setter Property="Visibility" Value="Collapsed"/>
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </StackPanel.Style>
-
-                                                <Border Background="{DynamicResource ClrRowBg}"
-                                                        BorderBrush="{DynamicResource ClrAccent}" BorderThickness="1"
-                                                        CornerRadius="8" Padding="10,8" Margin="0,0,0,12">
-                                                    <TextBlock Foreground="{DynamicResource ClrAccentLight}" FontSize="10" TextWrapping="Wrap">
-                                                        <Run Text="ℹ  A Launch All gomb mindig a "/>
-                                                        <Run Text="Multi Launch" FontWeight="Bold"/>
-                                                        <Run Text=" instance modjait használja."/>
-                                                    </TextBlock>
-                                                </Border>
-
-                                                <Grid Margin="0,0,0,12">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Grid.Column="0"
-                                                               Text="Indíts egyszerre több klienst különböző fiókokkal."
-                                                               Foreground="{DynamicResource ClrTextMuted}"
-                                                               FontSize="11" VerticalAlignment="Center"
-                                                               TextWrapping="Wrap"/>
-                                                    <Border Grid.Column="1"
-                                                            Background="{DynamicResource ClrRowBg}"
-                                                            BorderBrush="{DynamicResource ClrBorderHover}"
-                                                            BorderThickness="1" CornerRadius="8"
-                                                            Padding="10,6">
-                                                        <StackPanel Orientation="Horizontal">
-                                                            <TextBlock Text="Kliensek:"
-                                                                       Foreground="{DynamicResource ClrTextSecondary}"
-                                                                       FontSize="11" FontWeight="SemiBold"
-                                                                       VerticalAlignment="Center"
-                                                                       Margin="0,0,8,0"/>
-                                                            <TextBox x:Name="txtMultiCount" Width="36" Text="0"
-                                                                     Background="Transparent"
-                                                                     Foreground="{DynamicResource ClrTextPrimary}"
-                                                                     BorderThickness="0"
-                                                                     VerticalContentAlignment="Center"
-                                                                     FontSize="13" FontWeight="Bold"
-                                                                     TextAlignment="Center"
-                                                                     CaretBrush="{DynamicResource ClrTextPrimary}"
-                                                                     TextChanged="TxtMultiCount_TextChanged"/>
-                                                        </StackPanel>
-                                                    </Border>
-                                                </Grid>
-
-                                                <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="200"
-                                                              CanContentScroll="False"
-                                                              PanningMode="VerticalOnly">
-                                                    <ItemsControl ItemsSource="{Binding MultiLaunchInstances}">
-                                                        <ItemsControl.ItemTemplate>
-                                                            <DataTemplate>
-                                                                <Border Background="{DynamicResource ClrRowBg}"
-                                                                        CornerRadius="10" Padding="12,8"
-                                                                        Margin="0,0,0,6">
-                                                                    <Grid>
-                                                                        <Grid.ColumnDefinitions>
-                                                                            <ColumnDefinition Width="34"/>
-                                                                            <ColumnDefinition Width="*"/>
-                                                                            <ColumnDefinition Width="Auto"/>
-                                                                        </Grid.ColumnDefinitions>
-                                                                        <Border Grid.Column="0" Width="26" Height="26"
-                                                                                CornerRadius="13"
-                                                                                Background="{StaticResource AccentGradient}"
-                                                                                VerticalAlignment="Center">
-                                                                            <TextBlock Text="{Binding Index}"
-                                                                                       Foreground="White"
-                                                                                       FontSize="12" FontWeight="Bold"
-                                                                                       HorizontalAlignment="Center"
-                                                                                       VerticalAlignment="Center"/>
-                                                                        </Border>
-                                                                        <ComboBox Grid.Column="1"
-                                                                                  ItemsSource="{Binding AvailableAccounts}"
-                                                                                  SelectedItem="{Binding SelectedAccount, Mode=TwoWay}"
-                                                                                  Height="34" FontSize="13" FontWeight="SemiBold"
-                                                                                  Margin="8,0,8,0"/>
-                                                                        <Button Grid.Column="2"
-                                                                                Width="30" Height="30"
-                                                                                Cursor="Hand"
-                                                                                Click="BtnRemoveMultiInstance_Click"
-                                                                                Tag="{Binding}"
-                                                                                Style="{StaticResource IconActionButtonDanger}">
-                                                                            <TextBlock Text="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="11"/>
-                                                                        </Button>
-                                                                    </Grid>
-                                                                </Border>
-                                                            </DataTemplate>
-                                                        </ItemsControl.ItemTemplate>
-                                                    </ItemsControl>
-                                                </ScrollViewer>
-
-                                                <TextBlock x:Name="lblMultiEmpty"
-                                                           Text="Nincs kliens. Kattints a &quot;+ Kliens hozzáadása&quot; gombra."
-                                                           Foreground="{DynamicResource ClrTextDim}"
-                                                           FontSize="11" Margin="0,12,0,10"
-                                                           HorizontalAlignment="Center"
-                                                           TextAlignment="Center" TextWrapping="Wrap"
-                                                           Visibility="Collapsed"/>
-
-                                                <Grid Margin="0,10,0,0">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                        <ColumnDefinition Width="*"/>
-                                                    </Grid.ColumnDefinitions>
-                                                    <Button Grid.Column="0"
-                                                            Content="+ Kliens hozzáadása"
-                                                            Height="42" Padding="18,0" FontSize="12"
-                                                            Style="{StaticResource SecondaryButton}"
-                                                            Click="BtnAddMultiInstance_Click"/>
-                                                    <Button x:Name="btnLaunchMultiple" Grid.Column="1"
-                                                            Height="42" HorizontalAlignment="Right" MinWidth="240"
-                                                            Padding="20,0"
-                                                            Style="{StaticResource PrimaryButton}"
-                                                            Click="BtnLaunchMultiple_Click">
-                                                        <StackPanel Orientation="Horizontal">
-                                                            <TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="12"
-                                                                       Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                                            <TextBlock Text="ÖSSZES INDÍTÁSA" FontWeight="Bold" VerticalAlignment="Center"/>
-                                                        </StackPanel>
-                                                    </Button>
-                                                </Grid>
-                                            </StackPanel>
-                                        </StackPanel>
-                                    </Border>
 
                                     <Border BorderBrush="{DynamicResource ClrBorder}" BorderThickness="1"
                                             CornerRadius="12" Padding="12,9"
@@ -1097,37 +949,158 @@
                                                        FontSize="11" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Border>
+
                                 </StackPanel>
 
-                                <Border Grid.Column="2" Background="{DynamicResource ClrCardBgDeep}" BorderBrush="{DynamicResource ClrBorder}"
-                                        BorderThickness="1" CornerRadius="16" Padding="16"
+                                <Border Grid.Column="2" Background="{DynamicResource ClrCardBgDeep}"
+                                        BorderBrush="{DynamicResource ClrBorder}"
+                                        BorderThickness="1" CornerRadius="16" Padding="18"
                                         VerticalAlignment="Top">
                                     <StackPanel>
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,14">
-                                            <TextBlock Text="&#xE77B;" FontFamily="Segoe MDL2 Assets" FontSize="14"
-                                                       Margin="0,0,8,0" VerticalAlignment="Center"
-                                                       Foreground="{DynamicResource ClrTextMuted}"/>
-                                            <TextBlock Text="FELHASZNÁLÓ"
-                                                       Foreground="{DynamicResource ClrTextDim}"
-                                                       FontSize="9" FontWeight="Bold"
-                                                       VerticalAlignment="Center"/>
+
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                                            <Border Width="34" Height="34" CornerRadius="10"
+                                                    Background="{DynamicResource ClrSurface}"
+                                                    Margin="0,0,12,0">
+                                                <TextBlock Text="&#xE716;" FontFamily="Segoe MDL2 Assets" FontSize="16"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource ClrTextSecondary}"/>
+                                            </Border>
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Text="Több kliens indítása"
+                                                           Foreground="{DynamicResource ClrTextPrimary}"
+                                                           FontSize="14" FontWeight="Bold"/>
+                                                <TextBlock Text="Válaszd ki, mely fiókokkal induljanak a kliensek egyszerre."
+                                                           Foreground="{DynamicResource ClrTextMuted}"
+                                                           FontSize="10" Margin="0,2,0,0"
+                                                           TextWrapping="Wrap"/>
+                                            </StackPanel>
                                         </StackPanel>
-                                        <Border Background="{DynamicResource ClrRowBg}" CornerRadius="12" Padding="8">
-                                            <Grid Height="240">
-                                                <Image x:Name="imgSkin" Stretch="Uniform"
-                                                       RenderOptions.BitmapScalingMode="HighQuality"/>
-                                                <TextBlock x:Name="lblSkinLoading"
-                                                           Text="Skin betöltése..."
-                                                           Foreground="{DynamicResource ClrTextDim}"
-                                                           FontSize="10"
-                                                           HorizontalAlignment="Center"
-                                                           VerticalAlignment="Center"
-                                                           TextAlignment="Center" TextWrapping="Wrap"
-                                                           Margin="10"/>
-                                            </Grid>
+
+                                        <Border Background="{DynamicResource ClrRowBg}"
+                                                BorderBrush="{DynamicResource ClrAccent}" BorderThickness="1"
+                                                CornerRadius="8" Padding="10,8" Margin="0,0,0,12">
+                                            <TextBlock Foreground="{DynamicResource ClrAccentLight}"
+                                                       FontSize="10" TextWrapping="Wrap">
+                                                <Run Text="ℹ  A Launch All gomb mindig a "/>
+                                                <Run Text="Multi Launch" FontWeight="Bold"/>
+                                                <Run Text=" instance modjait használja."/>
+                                            </TextBlock>
                                         </Border>
+
+                                        <Grid Margin="0,0,0,12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0"
+                                                       Text="Indíts egyszerre több klienst különböző fiókokkal."
+                                                       Foreground="{DynamicResource ClrTextMuted}"
+                                                       FontSize="11" VerticalAlignment="Center"
+                                                       TextWrapping="Wrap"/>
+                                            <Border Grid.Column="1"
+                                                    Background="{DynamicResource ClrRowBg}"
+                                                    BorderBrush="{DynamicResource ClrBorderHover}"
+                                                    BorderThickness="1" CornerRadius="8"
+                                                    Padding="10,6">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="Kliensek:"
+                                                               Foreground="{DynamicResource ClrTextSecondary}"
+                                                               FontSize="11" FontWeight="SemiBold"
+                                                               VerticalAlignment="Center"
+                                                               Margin="0,0,8,0"/>
+                                                    <TextBox x:Name="txtMultiCount" Width="36" Text="0"
+                                                             Background="Transparent"
+                                                             Foreground="{DynamicResource ClrTextPrimary}"
+                                                             BorderThickness="0"
+                                                             VerticalContentAlignment="Center"
+                                                             FontSize="13" FontWeight="Bold"
+                                                             TextAlignment="Center"
+                                                             CaretBrush="{DynamicResource ClrTextPrimary}"
+                                                             TextChanged="TxtMultiCount_TextChanged"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </Grid>
+
+                                        <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="320"
+                                                      CanContentScroll="False"
+                                                      PanningMode="VerticalOnly">
+                                            <ItemsControl ItemsSource="{Binding MultiLaunchInstances}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border Background="{DynamicResource ClrRowBg}"
+                                                                CornerRadius="10" Padding="12,8"
+                                                                Margin="0,0,0,6">
+                                                            <Grid>
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="34"/>
+                                                                    <ColumnDefinition Width="*"/>
+                                                                    <ColumnDefinition Width="Auto"/>
+                                                                </Grid.ColumnDefinitions>
+                                                                <Border Grid.Column="0" Width="26" Height="26"
+                                                                        CornerRadius="13"
+                                                                        Background="{StaticResource AccentGradient}"
+                                                                        VerticalAlignment="Center">
+                                                                    <TextBlock Text="{Binding Index}"
+                                                                               Foreground="White"
+                                                                               FontSize="12" FontWeight="Bold"
+                                                                               HorizontalAlignment="Center"
+                                                                               VerticalAlignment="Center"/>
+                                                                </Border>
+                                                                <ComboBox Grid.Column="1"
+                                                                          ItemsSource="{Binding AvailableAccounts}"
+                                                                          SelectedItem="{Binding SelectedAccount, Mode=TwoWay}"
+                                                                          Height="34" FontSize="13" FontWeight="SemiBold"
+                                                                          Margin="8,0,8,0"/>
+                                                                <Button Grid.Column="2"
+                                                                        Width="30" Height="30"
+                                                                        Cursor="Hand"
+                                                                        Click="BtnRemoveMultiInstance_Click"
+                                                                        Tag="{Binding}"
+                                                                        Style="{StaticResource IconActionButtonDanger}">
+                                                                    <TextBlock Text="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="11"/>
+                                                                </Button>
+                                                            </Grid>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+
+                                        <TextBlock x:Name="lblMultiEmpty"
+                                                   Text="Nincs kliens. Kattints a &quot;+ Kliens hozzáadása&quot; gombra."
+                                                   Foreground="{DynamicResource ClrTextDim}"
+                                                   FontSize="11" Margin="0,12,0,10"
+                                                   HorizontalAlignment="Center"
+                                                   TextAlignment="Center" TextWrapping="Wrap"
+                                                   Visibility="Collapsed"/>
+
+                                        <Grid Margin="0,10,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Button Grid.Column="0"
+                                                    Content="+ Kliens hozzáadása"
+                                                    Height="42" Padding="16,0" FontSize="12"
+                                                    Style="{StaticResource SecondaryButton}"
+                                                    Click="BtnAddMultiInstance_Click"/>
+                                            <Button x:Name="btnLaunchMultiple" Grid.Column="1"
+                                                    Height="42" HorizontalAlignment="Right" MinWidth="180"
+                                                    Padding="18,0" Margin="10,0,0,0"
+                                                    Style="{StaticResource PrimaryButton}"
+                                                    Click="BtnLaunchMultiple_Click">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="12"
+                                                               Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="ÖSSZES INDÍTÁSA" FontWeight="Bold" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Button>
+                                        </Grid>
+
                                     </StackPanel>
                                 </Border>
+
                             </Grid>
                         </ScrollViewer>
                     </Border>
@@ -1139,30 +1112,28 @@
                             CornerRadius="20"
                             Padding="24"
                             VerticalAlignment="Stretch">
-                        <Border.Effect>
-                            <DropShadowEffect Color="Black" BlurRadius="40" ShadowDepth="0" Opacity="0.3"/>
-                        </Border.Effect>
 
                         <Border.Resources>
                             <DataTemplate x:Key="LocalModItemTemplate">
                                 <Border Background="{DynamicResource ClrCardBgDeep}"
-            CornerRadius="10" Padding="14,12" Margin="0,0,0,6"
-            ToolTip="{Binding LockReason}">
+                                        CornerRadius="10" Padding="14,12" Margin="0,0,0,6"
+                                        ToolTip="{Binding LockReason}">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
+
                                         <StackPanel Grid.Column="0" VerticalAlignment="Center">
                                             <TextBlock Text="{Binding DisplayName}"
-                           Foreground="{Binding IsLocked, Converter={StaticResource LockedToGrayConverter}}"
-                           FontSize="13" FontWeight="Medium"
-                           TextTrimming="CharacterEllipsis"/>
+                                                       Foreground="{Binding IsLocked, Converter={StaticResource LockedToGrayConverter}}"
+                                                       FontSize="13" FontWeight="Medium"
+                                                       TextTrimming="CharacterEllipsis"/>
                                             <TextBlock Text="{Binding VersionDisplay}"
-                           Foreground="{DynamicResource ClrTextMuted}"
-                           FontSize="10"
-                           Margin="0,3,0,0"
-                           TextTrimming="CharacterEllipsis">
+                                                       Foreground="{DynamicResource ClrTextMuted}"
+                                                       FontSize="10"
+                                                       Margin="0,3,0,0"
+                                                       TextTrimming="CharacterEllipsis">
                                                 <TextBlock.Style>
                                                     <Style TargetType="TextBlock">
                                                         <Setter Property="Visibility" Value="Collapsed"/>
@@ -1175,11 +1146,11 @@
                                                 </TextBlock.Style>
                                             </TextBlock>
                                             <TextBlock Text="{Binding DependencyText}"
-                            Foreground="{DynamicResource ClrTextDim}"
-                            FontSize="10"
-                            Margin="0,3,0,0"
-                            TextTrimming="CharacterEllipsis"
-                            ToolTip="{Binding DependencyText}">
+                                                       Foreground="{DynamicResource ClrTextDim}"
+                                                       FontSize="10"
+                                                       Margin="0,3,0,0"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       ToolTip="{Binding DependencyText}">
                                                 <TextBlock.Style>
                                                     <Style TargetType="TextBlock">
                                                         <Setter Property="Visibility" Value="Collapsed"/>
@@ -1192,12 +1163,12 @@
                                                 </TextBlock.Style>
                                             </TextBlock>
                                             <TextBlock Text="{Binding MissingDependencyText}"
-                            Foreground="{DynamicResource ClrDanger}"
-                            FontSize="10"
-                            FontWeight="SemiBold"
-                            Margin="0,3,0,0"
-                            TextTrimming="CharacterEllipsis"
-                            ToolTip="{Binding MissingDependencyText}">
+                                                       Foreground="{DynamicResource ClrDanger}"
+                                                       FontSize="10"
+                                                       FontWeight="SemiBold"
+                                                       Margin="0,3,0,0"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       ToolTip="{Binding MissingDependencyText}">
                                                 <TextBlock.Style>
                                                     <Style TargetType="TextBlock">
                                                         <Setter Property="Visibility" Value="Collapsed"/>
@@ -1210,10 +1181,12 @@
                                                 </TextBlock.Style>
                                             </TextBlock>
                                         </StackPanel>
+
                                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBlock Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" FontSize="11" Margin="0,0,8,0"
-                           VerticalAlignment="Center"
-                           Foreground="{DynamicResource ClrTextMuted}">
+                                            <TextBlock Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" FontSize="11"
+                                                       Margin="0,0,8,0"
+                                                       VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource ClrTextMuted}">
                                                 <TextBlock.Style>
                                                     <Style TargetType="TextBlock">
                                                         <Setter Property="Visibility" Value="Collapsed"/>
@@ -1226,9 +1199,9 @@
                                                 </TextBlock.Style>
                                             </TextBlock>
                                             <CheckBox IsChecked="{Binding IsEnabled, Mode=OneWay}"
-                          IsHitTestVisible="{Binding IsLocked, Converter={StaticResource InverseBoolConverter}}"
-                          Click="ModItemToggle_Click"
-                          VerticalAlignment="Center">
+                                                      IsHitTestVisible="{Binding IsLocked, Converter={StaticResource InverseBoolConverter}}"
+                                                      Click="ModItemToggle_Click"
+                                                      VerticalAlignment="Center">
                                                 <CheckBox.Style>
                                                     <Style TargetType="CheckBox" BasedOn="{StaticResource ToggleSwitch}">
                                                         <Style.Triggers>
@@ -1266,7 +1239,8 @@
                                                    Foreground="{DynamicResource ClrTextPrimary}"
                                                    FontSize="20" FontWeight="Bold"/>
                                         <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                                            <Border Background="{DynamicResource ClrSurface}" CornerRadius="6" Padding="8,3">
+                                            <Border Background="{DynamicResource ClrSurface}"
+                                                    CornerRadius="6" Padding="8,3">
                                                 <TextBlock x:Name="lblCurrentInstance"
                                                            Text="Single Launch"
                                                            Foreground="{DynamicResource ClrAccentLight}"
@@ -1278,13 +1252,15 @@
                                         </StackPanel>
                                     </StackPanel>
                                 </StackPanel>
+
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                     <Button x:Name="btnOpenModsFolder"
                                             Height="38" Padding="16,0" Margin="0,0,10,0"
                                             Style="{StaticResource SecondaryButton}"
                                             Click="BtnOpenModsFolder_Click">
                                         <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="&#xE838;" FontFamily="Segoe MDL2 Assets" FontSize="13" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="&#xE838;" FontFamily="Segoe MDL2 Assets" FontSize="13"
+                                                       Margin="0,0,8,0" VerticalAlignment="Center"/>
                                             <TextBlock Text="Mods mappa" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Button>
@@ -1293,7 +1269,8 @@
                                             Style="{StaticResource SecondaryButton}"
                                             Click="BtnInstallJava_Click">
                                         <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="13" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="13"
+                                                       Margin="0,0,8,0" VerticalAlignment="Center"/>
                                             <TextBlock Text="Java ellenőrzése" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Button>
@@ -1310,9 +1287,11 @@
                                     <TextBlock Foreground="{DynamicResource ClrTextSecondary}"
                                                FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center">
                                         <Run Text="A "/>
-                                        <Run Text="kapcsolók" FontWeight="Bold" Foreground="{DynamicResource ClrTextPrimary}"/>
+                                        <Run Text="kapcsolók" FontWeight="Bold"
+                                             Foreground="{DynamicResource ClrTextPrimary}"/>
                                         <Run Text=" az itt látható instance mod-jait módosítják. Ha más instance-t szeretnél szerkeszteni, váltsd át a jobb felső "/>
-                                        <Run Text="Instance" FontWeight="Bold" Foreground="{DynamicResource ClrTextPrimary}"/>
+                                        <Run Text="Instance" FontWeight="Bold"
+                                             Foreground="{DynamicResource ClrTextPrimary}"/>
                                         <Run Text=" legördülő menüben."/>
                                     </TextBlock>
                                 </StackPanel>
@@ -1348,7 +1327,8 @@
                                                 <ColumnDefinition Width="Auto"/>
                                                 <ColumnDefinition Width="*"/>
                                             </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="0" Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                            <TextBlock Grid.Column="0" Text="&#xE721;"
+                                                       FontFamily="Segoe MDL2 Assets" FontSize="14"
                                                        Margin="16,0,8,0" VerticalAlignment="Center"
                                                        Foreground="{DynamicResource ClrTextMuted}"/>
                                             <TextBlock Grid.Column="1" Text="Keresés a telepített modok között..."
@@ -1366,7 +1346,8 @@
                                                     </Style>
                                                 </TextBlock.Style>
                                             </TextBlock>
-                                            <TextBox x:Name="txtModSearch" Grid.Column="1" Background="Transparent"
+                                            <TextBox x:Name="txtModSearch" Grid.Column="1"
+                                                     Background="Transparent"
                                                      BorderThickness="0" Padding="0,0,16,0" Height="46"
                                                      VerticalContentAlignment="Center" FontSize="13"
                                                      Foreground="{DynamicResource ClrTextPrimary}"
@@ -1537,7 +1518,8 @@
                                                     <ColumnDefinition Width="Auto"/>
                                                     <ColumnDefinition Width="*"/>
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Grid.Column="0" Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                                <TextBlock Grid.Column="0" Text="&#xE721;"
+                                                           FontFamily="Segoe MDL2 Assets" FontSize="14"
                                                            Margin="14,0,8,0" VerticalAlignment="Center"
                                                            Foreground="{DynamicResource ClrTextMuted}"/>
                                                 <TextBlock Grid.Column="1" Text="Keresés a Modrinth-en..."
@@ -1555,7 +1537,8 @@
                                                         </Style>
                                                     </TextBlock.Style>
                                                 </TextBlock>
-                                                <TextBox x:Name="txtModrinthSearch" Grid.Column="1" Background="Transparent"
+                                                <TextBox x:Name="txtModrinthSearch" Grid.Column="1"
+                                                         Background="Transparent"
                                                          BorderThickness="0" Padding="0,0,14,0" Height="46"
                                                          VerticalContentAlignment="Center" FontSize="13"
                                                          Foreground="{DynamicResource ClrTextPrimary}"
@@ -1610,9 +1593,12 @@
                                                                     Background="{DynamicResource ClrSurface}"
                                                                     Margin="0,0,12,0">
                                                                 <Grid>
-                                                                    <TextBlock Text="&#xE7B8;" FontFamily="Segoe MDL2 Assets" FontSize="13"
+                                                                    <TextBlock Text="&#xE7B8;"
+                                                                               FontFamily="Segoe MDL2 Assets"
+                                                                               FontSize="13"
                                                                                Foreground="{DynamicResource ClrTextDim}"
-                                                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                                               HorizontalAlignment="Center"
+                                                                               VerticalAlignment="Center"/>
                                                                     <Image Source="{Binding IconUrl}" Stretch="UniformToFill"/>
                                                                 </Grid>
                                                             </Border>
@@ -1704,7 +1690,8 @@
                                                                         Style="{StaticResource PrimaryButton}"
                                                                         Click="BtnDownloadVersion_Click"
                                                                         Tag="{Binding}">
-                                                                    <TextBlock Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="14"/>
+                                                                    <TextBlock Text="&#xE896;"
+                                                                               FontFamily="Segoe MDL2 Assets" FontSize="14"/>
                                                                 </Button>
                                                             </Grid>
                                                         </Border>
@@ -1724,9 +1711,6 @@
                             BorderThickness="1"
                             CornerRadius="20" Padding="24"
                             VerticalAlignment="Top" MaxWidth="800" HorizontalAlignment="Center">
-                        <Border.Effect>
-                            <DropShadowEffect Color="Black" BlurRadius="40" ShadowDepth="0" Opacity="0.3"/>
-                        </Border.Effect>
 
                         <TabControl Background="Transparent" BorderThickness="0"
                                     Foreground="{DynamicResource ClrTextPrimary}"
@@ -1771,7 +1755,8 @@
                                         <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="14"
                                                    VerticalAlignment="Center"
                                                    Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=TabItem}}"/>
-                                        <TextBlock Text="Beállítások" Margin="8,0,0,0" VerticalAlignment="Center"
+                                        <TextBlock Text="Beállítások" Margin="8,0,0,0"
+                                                   VerticalAlignment="Center"
                                                    Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=TabItem}}"/>
                                     </StackPanel>
                                 </TabItem.Header>
@@ -1779,7 +1764,8 @@
                                               CanContentScroll="False"
                                               PanningMode="VerticalOnly">
                                     <StackPanel Margin="2,0,2,0">
-                                        <Border Background="{DynamicResource ClrCardBgDeep}" BorderBrush="{DynamicResource ClrBorder}" BorderThickness="1"
+                                        <Border Background="{DynamicResource ClrCardBgDeep}"
+                                                BorderBrush="{DynamicResource ClrBorder}" BorderThickness="1"
                                                 CornerRadius="14" Padding="18" Margin="0,0,0,14">
                                             <StackPanel>
                                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
@@ -1819,7 +1805,8 @@
                                                                     <Setter.Value>
                                                                         <ControlTemplate TargetType="Slider">
                                                                             <Grid VerticalAlignment="Center">
-                                                                                <Border Height="6" Background="{DynamicResource ClrSurface}"
+                                                                                <Border Height="6"
+                                                                                        Background="{DynamicResource ClrSurface}"
                                                                                         CornerRadius="3"/>
                                                                                 <Track x:Name="PART_Track">
                                                                                     <Track.DecreaseRepeatButton>
@@ -1856,7 +1843,8 @@
                                                                                                             BorderBrush="{DynamicResource ClrAccentLight}"
                                                                                                             BorderThickness="2">
                                                                                                         <Border.Effect>
-                                                                                                            <DropShadowEffect Color="#3B82F6" BlurRadius="8" ShadowDepth="0" Opacity="0.6"/>
+                                                                                                            <DropShadowEffect Color="#3B82F6" BlurRadius="8"
+                                                                                                                              ShadowDepth="0" Opacity="0.6"/>
                                                                                                         </Border.Effect>
                                                                                                     </Border>
                                                                                                 </ControlTemplate>
@@ -1875,7 +1863,8 @@
                                             </StackPanel>
                                         </Border>
 
-                                        <Border Background="{DynamicResource ClrCardBgDeep}" BorderBrush="{DynamicResource ClrBorder}" BorderThickness="1"
+                                        <Border Background="{DynamicResource ClrCardBgDeep}"
+                                                BorderBrush="{DynamicResource ClrBorder}" BorderThickness="1"
                                                 CornerRadius="14" Padding="18" Margin="0,0,0,14">
                                             <StackPanel>
                                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
@@ -1911,7 +1900,8 @@
                                             </StackPanel>
                                         </Border>
 
-                                        <Border Background="{DynamicResource ClrCardBgDeep}" BorderBrush="{DynamicResource ClrBorder}" BorderThickness="1"
+                                        <Border Background="{DynamicResource ClrCardBgDeep}"
+                                                BorderBrush="{DynamicResource ClrBorder}" BorderThickness="1"
                                                 CornerRadius="14" Padding="18" Margin="0,0,0,14">
                                             <StackPanel>
                                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
@@ -1926,24 +1916,28 @@
                                                 <StackPanel Orientation="Horizontal">
                                                     <RadioButton x:Name="rbThemeDark"
                                                                  Content="Sötét"
-                                                                 GroupName="Theme" Foreground="{DynamicResource ClrTextPrimary}"
+                                                                 GroupName="Theme"
+                                                                 Foreground="{DynamicResource ClrTextPrimary}"
                                                                  Margin="0,0,20,0" Cursor="Hand"
                                                                  Checked="Theme_Checked" Tag="Dark"/>
                                                     <RadioButton x:Name="rbThemeLight"
                                                                  Content="Világos"
-                                                                 GroupName="Theme" Foreground="{DynamicResource ClrTextPrimary}"
+                                                                 GroupName="Theme"
+                                                                 Foreground="{DynamicResource ClrTextPrimary}"
                                                                  Margin="0,0,20,0" Cursor="Hand"
                                                                  Checked="Theme_Checked" Tag="Light"/>
                                                     <RadioButton x:Name="rbThemeSystem"
                                                                  Content="Rendszer"
-                                                                 GroupName="Theme" Foreground="{DynamicResource ClrTextPrimary}"
+                                                                 GroupName="Theme"
+                                                                 Foreground="{DynamicResource ClrTextPrimary}"
                                                                  Cursor="Hand"
                                                                  Checked="Theme_Checked" Tag="System"/>
                                                 </StackPanel>
                                             </StackPanel>
                                         </Border>
 
-                                        <Border Background="{DynamicResource ClrCardBgDeep}" BorderBrush="{DynamicResource ClrBorder}" BorderThickness="1"
+                                        <Border Background="{DynamicResource ClrCardBgDeep}"
+                                                BorderBrush="{DynamicResource ClrBorder}" BorderThickness="1"
                                                 CornerRadius="14" Padding="18" Margin="0,0,0,14">
                                             <StackPanel>
                                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
@@ -1973,7 +1967,81 @@
                                             </StackPanel>
                                         </Border>
 
-                                        <Border Background="{DynamicResource ClrCardBgDeep}" BorderBrush="{DynamicResource ClrBorder}" BorderThickness="1"
+                                        <Border Background="{DynamicResource ClrCardBgDeep}"
+                                                BorderBrush="{DynamicResource ClrBorder}" BorderThickness="1"
+                                                CornerRadius="14" Padding="18" Margin="0,0,0,14">
+                                            <StackPanel>
+                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                                    <TextBlock Text="&#xE753;" FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                                               Margin="0,0,10,0" VerticalAlignment="Center"
+                                                               Foreground="{DynamicResource ClrTextMuted}"/>
+                                                    <TextBlock Text="Discord Sync"
+                                                               Foreground="{DynamicResource ClrTextPrimary}"
+                                                               FontSize="14" FontWeight="SemiBold"
+                                                               VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                                <TextBlock x:Name="lblDiscordSyncStatus"
+                                                           Text="Nincs összekapcsolva. Párosítsd a launchert a Discord boton keresztül."
+                                                           Foreground="{DynamicResource ClrTextMuted}"
+                                                           FontSize="11" TextWrapping="Wrap"/>
+                                                <TextBlock x:Name="lblDiscordSyncUser"
+                                                           Foreground="{DynamicResource ClrAccentLight}"
+                                                           FontSize="11" FontWeight="SemiBold"
+                                                           Margin="0,6,0,0" TextWrapping="Wrap"
+                                                           Visibility="Collapsed"/>
+                                                <Button x:Name="btnDiscordLink"
+                                                        Content="Párosítás indítása"
+                                                        Height="40" Margin="0,12,0,0"
+                                                        Style="{StaticResource PrimaryButton}"
+                                                        Click="BtnDiscordLink_Click"/>
+                                                <StackPanel x:Name="pnlDiscordCode" Visibility="Collapsed"
+                                                            Margin="0,12,0,0">
+                                                    <TextBlock Text="Írd be a kódot, amit a bot DM-ben küldött (Discord: !link), pl. A7fK-9mPq-X2nR-tYwB"
+                                                               Foreground="{DynamicResource ClrTextMuted}"
+                                                               FontSize="11" TextWrapping="Wrap"
+                                                               Margin="0,0,0,8"/>
+                                                    <TextBox x:Name="txtDiscordCode" Height="42"
+                                                             MaxLength="24"
+                                                             Background="{DynamicResource ClrRowBg}"
+                                                             Foreground="{DynamicResource ClrTextPrimary}"
+                                                             BorderBrush="{DynamicResource ClrBorderHover}"
+                                                             BorderThickness="1" Padding="14,0"
+                                                             VerticalContentAlignment="Center"
+                                                             FontSize="14" FontFamily="Consolas"
+                                                             CaretBrush="{DynamicResource ClrTextPrimary}"
+                                                             KeyDown="TxtDiscordCode_KeyDown"/>
+                                                    <Grid Margin="0,8,0,0">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <Button x:Name="btnDiscordCodeCancel" Grid.Column="0"
+                                                                Content="Mégse" Height="38" Margin="0,0,8,0"
+                                                                Style="{StaticResource SecondaryButton}"
+                                                                Click="BtnDiscordCodeCancel_Click"/>
+                                                        <Button x:Name="btnDiscordCodeSubmit" Grid.Column="1"
+                                                                Content="Párosítás" Height="38" Width="120"
+                                                                Style="{StaticResource PrimaryButton}"
+                                                                Click="BtnDiscordCodeSubmit_Click"/>
+                                                    </Grid>
+                                                </StackPanel>
+                                                <Button x:Name="btnDiscordUnlink"
+                                                        Content="Kijelentkezés"
+                                                        Height="40" Margin="0,12,0,0"
+                                                        Style="{StaticResource SecondaryButton}"
+                                                        Foreground="{DynamicResource ClrDanger}"
+                                                        BorderBrush="{DynamicResource ClrDanger}"
+                                                        Visibility="Collapsed"
+                                                        Click="BtnDiscordUnlink_Click"/>
+                                                <TextBlock Text="A beállítások a felhőből töltődnek be, a token pedig Windows DPAPI-val titkosítva tárolódik ezen a gépen."
+                                                           Foreground="{DynamicResource ClrTextDim}"
+                                                           FontSize="10" TextWrapping="Wrap"
+                                                           Margin="0,8,0,0"/>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <Border Background="{DynamicResource ClrCardBgDeep}"
+                                                BorderBrush="{DynamicResource ClrBorder}" BorderThickness="1"
                                                 CornerRadius="14" Padding="18">
                                             <StackPanel>
                                                 <Grid>
@@ -1986,7 +2054,8 @@
                                                                    FontSize="14" FontWeight="SemiBold"
                                                                    VerticalAlignment="Center"/>
                                                     </StackPanel>
-                                                    <TextBlock x:Name="lblUpdateBadge" Text="&#xE930;" FontFamily="Segoe MDL2 Assets" FontSize="12"
+                                                    <TextBlock x:Name="lblUpdateBadge" Text="&#xE930;"
+                                                               FontFamily="Segoe MDL2 Assets" FontSize="12"
                                                                Foreground="{DynamicResource ClrSuccess}"
                                                                HorizontalAlignment="Right"
                                                                Visibility="Collapsed"/>
@@ -2025,7 +2094,8 @@
                                         <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="14"
                                                    VerticalAlignment="Center"
                                                    Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=TabItem}}"/>
-                                        <TextBlock Text="Névjegy" Margin="8,0,0,0" VerticalAlignment="Center"
+                                        <TextBlock Text="Névjegy" Margin="8,0,0,0"
+                                                   VerticalAlignment="Center"
                                                    Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=TabItem}}"/>
                                     </StackPanel>
                                 </TabItem.Header>
@@ -2038,7 +2108,8 @@
                                                     Background="{StaticResource AccentGradient}"
                                                     CornerRadius="18" Margin="0,0,18,0">
                                                 <Border.Effect>
-                                                    <DropShadowEffect Color="#2563EB" BlurRadius="20" ShadowDepth="0" Opacity="0.4"/>
+                                                    <DropShadowEffect Color="#2563EB" BlurRadius="20"
+                                                                      ShadowDepth="0" Opacity="0.4"/>
                                                 </Border.Effect>
                                                 <TextBlock Text="M" Foreground="White" FontSize="44" FontWeight="Black"
                                                            HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -2053,10 +2124,13 @@
                                                            FontSize="12" Margin="0,4,0,0"/>
                                             </StackPanel>
                                         </StackPanel>
+
                                         <TextBlock Text="Egy modern, könnyűsúlyú Minecraft launcher, ami a Fabric modloadert és a Modrinth modokat támogatja."
                                                    Foreground="{DynamicResource ClrTextSecondary}"
                                                    FontSize="12" TextWrapping="Wrap" Margin="0,0,0,18"/>
-                                        <Border Background="{DynamicResource ClrCardBgDeep}" BorderBrush="{DynamicResource ClrBorder}" BorderThickness="1"
+
+                                        <Border Background="{DynamicResource ClrCardBgDeep}"
+                                                BorderBrush="{DynamicResource ClrBorder}" BorderThickness="1"
                                                 CornerRadius="14" Padding="16" Margin="0,0,0,12">
                                             <StackPanel>
                                                 <TextBlock Text="Technológiák"
@@ -2074,7 +2148,9 @@
                                                 </TextBlock>
                                             </StackPanel>
                                         </Border>
-                                        <Border Background="{DynamicResource ClrCardBgDeep}" BorderBrush="{DynamicResource ClrBorder}" BorderThickness="1"
+
+                                        <Border Background="{DynamicResource ClrCardBgDeep}"
+                                                BorderBrush="{DynamicResource ClrBorder}" BorderThickness="1"
                                                 CornerRadius="14" Padding="16" Margin="0,0,0,12">
                                             <StackPanel>
                                                 <TextBlock Text="Linkek"
@@ -2087,11 +2163,13 @@
                                                 </TextBlock>
                                             </StackPanel>
                                         </Border>
+
                                         <Button x:Name="btnCopySystemInfo"
                                                 Content="Rendszerinformáció másolása"
                                                 Height="40" Margin="0,6,0,12"
                                                 Style="{StaticResource SecondaryButton}"
                                                 Click="BtnCopySystemInfo_Click"/>
+
                                         <TextBlock Text="© 2026 MVP Launcher. Minden jog fenntartva."
                                                    Foreground="{DynamicResource ClrTextDim}"
                                                    FontSize="10"
@@ -2116,7 +2194,10 @@
                                    FontSize="12" HorizontalAlignment="Right"
                                    VerticalAlignment="Center"/>
                     </Grid>
-                    <Border Height="3" CornerRadius="2" Background="{DynamicResource ClrSurface}" Margin="0,0,0,16" ClipToBounds="True">
+
+                    <Border Height="3" CornerRadius="2"
+                            Background="{DynamicResource ClrSurface}"
+                            Margin="0,0,0,16" ClipToBounds="True">
                         <ProgressBar x:Name="progressBar" Height="3"
                                      Background="Transparent"
                                      BorderThickness="0" Value="0">
@@ -2137,7 +2218,8 @@
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="16"
                                        Margin="0,0,10,0" VerticalAlignment="Center"/>
-                            <TextBlock Text="JÁTÉK INDÍTÁSA" VerticalAlignment="Center" FontWeight="Bold"/>
+                            <TextBlock Text="JÁTÉK INDÍTÁSA"
+                                       VerticalAlignment="Center" FontWeight="Bold"/>
                         </StackPanel>
                     </Button>
                 </StackPanel>
@@ -2176,6 +2258,7 @@
                     <TextBlock Text="Add meg a játékosnevet"
                                Foreground="{DynamicResource ClrTextMuted}"
                                FontSize="12" Margin="54,0,0,20"/>
+
                     <TextBox x:Name="txtNewProfile" Height="46"
                              Background="{DynamicResource ClrCardBgDeep}"
                              Foreground="{DynamicResource ClrTextPrimary}"
@@ -2184,10 +2267,12 @@
                              VerticalContentAlignment="Center"
                              FontSize="14" CaretBrush="{DynamicResource ClrTextPrimary}"
                              KeyDown="TxtNewProfile_KeyDown"/>
+
                     <TextBlock x:Name="lblNewProfileError" Text=""
                                Foreground="{DynamicResource ClrDanger}"
                                FontSize="11" Margin="0,8,0,0"
                                TextWrapping="Wrap"/>
+
                     <Grid Margin="0,24,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -2208,5 +2293,99 @@
                 </StackPanel>
             </Border>
         </Grid>
+
+        <Grid x:Name="DiscordGateOverlay" Visibility="Collapsed"
+              Background="{DynamicResource ClrOverlay}"
+              KeyboardNavigation.TabNavigation="Cycle"
+              KeyboardNavigation.ControlTabNavigation="Cycle"
+              KeyboardNavigation.DirectionalNavigation="Contained">
+            <Border Background="{DynamicResource ClrRowBg}"
+                    BorderBrush="{DynamicResource ClrBorder}" BorderThickness="1"
+                    CornerRadius="20" Padding="32"
+                    Width="500"
+                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Border.Effect>
+                    <DropShadowEffect Color="Black" BlurRadius="60" ShadowDepth="0" Opacity="0.7"/>
+                </Border.Effect>
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                        <Border Width="40" Height="40" CornerRadius="12"
+                                Background="{StaticResource AccentGradient}"
+                                Margin="0,0,14,0">
+                            <TextBlock Text="&#xE753;" FontFamily="Segoe MDL2 Assets" FontSize="20"
+                                       Foreground="White"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <TextBlock Text="Kösd össze a Discorddal"
+                                   Foreground="{DynamicResource ClrTextPrimary}"
+                                   FontSize="20" FontWeight="Bold"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <TextBlock Text="A beállításaid a Discord-fiókodhoz tartoznak. Egyszer kell összekötni ezt a gépet, utána automatikusan szinkronizálódik."
+                               Foreground="{DynamicResource ClrTextMuted}"
+                               FontSize="12" Margin="54,0,0,20" TextWrapping="Wrap"/>
+
+                    <Border Background="{DynamicResource ClrCardBgDeep}"
+                            BorderBrush="{DynamicResource ClrBorder}" BorderThickness="1"
+                            CornerRadius="12" Padding="16" Margin="0,0,0,16">
+                        <StackPanel>
+                            <TextBlock Text="1. lépés"
+                                       Foreground="{DynamicResource ClrAccentLight}"
+                                       FontSize="10" FontWeight="Bold" Margin="0,0,0,6"/>
+                            <TextBlock Text="Írd be a Discord botnak privát üzenetben:"
+                                       Foreground="{DynamicResource ClrTextSecondary}"
+                                       FontSize="12" Margin="0,0,0,6"/>
+                            <Border Background="{DynamicResource ClrInnerBg}" CornerRadius="8"
+                                    Padding="12,8">
+                                <TextBlock Text="!link"
+                                           Foreground="{DynamicResource ClrTextPrimary}"
+                                           FontFamily="Consolas" FontSize="15" FontWeight="Bold"/>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Background="{DynamicResource ClrCardBgDeep}"
+                            BorderBrush="{DynamicResource ClrBorder}" BorderThickness="1"
+                            CornerRadius="12" Padding="16">
+                        <StackPanel>
+                            <TextBlock Text="2. lépés"
+                                       Foreground="{DynamicResource ClrAccentLight}"
+                                       FontSize="10" FontWeight="Bold" Margin="0,0,0,6"/>
+                            <TextBlock Text="A bot válaszul küld egy kódot. Írd be ide:"
+                                       Foreground="{DynamicResource ClrTextSecondary}"
+                                       FontSize="12" Margin="0,0,0,10"/>
+                            <TextBox x:Name="txtGateDiscordCode" Height="46"
+                                     MaxLength="24"
+                                     Background="{DynamicResource ClrCardBgDeep}"
+                                     Foreground="{DynamicResource ClrTextPrimary}"
+                                     BorderBrush="{DynamicResource ClrBorderHover}"
+                                     BorderThickness="1" Padding="14,0"
+                                     VerticalContentAlignment="Center"
+                                     FontSize="14" FontFamily="Consolas"
+                                     CaretBrush="{DynamicResource ClrTextPrimary}"
+                                     KeyDown="TxtGateDiscordCode_KeyDown"/>
+                            <TextBlock x:Name="lblGateDiscordStatus"
+                                       Text=""
+                                       Foreground="{DynamicResource ClrTextMuted}"
+                                       FontSize="11" Margin="0,8,0,0"
+                                       TextWrapping="Wrap"
+                                       Visibility="Collapsed"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Button x:Name="btnGateDiscordLink"
+                            Content="Párosítás"
+                            Height="46" Margin="0,20,0,0"
+                            Style="{StaticResource PrimaryButton}"
+                            Click="BtnGateDiscordLink_Click"/>
+
+                    <TextBlock Text="A launcher csak párosítás után használható. A bot tokenje nélkül nincs hozzáférés a beállításaidhoz."
+                               Foreground="{DynamicResource ClrTextDim}"
+                               FontSize="10" Margin="0,12,0,0"
+                               TextAlignment="Center" TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+
     </Grid>
 </Window>

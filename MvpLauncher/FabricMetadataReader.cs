@@ -11,7 +11,6 @@ namespace MvpLauncher
         public string Version { get; set; } = "";
         public string Author { get; set; } = "Unknown";
         public string Description { get; set; } = "No description available.";
-        public string IconUrl { get; set; } = "";
         public List<string> Depends { get; } = new();
         public List<string> Provides { get; } = new();
     }
@@ -97,8 +96,6 @@ namespace MvpLauncher
                     if (authors.Count > 0) info.Author = string.Join(", ", authors);
                 }
 
-                ReadIcon(archive, root, info);
-
                 if (root.TryGetProperty("depends", out var depEl))
                     ReadDependencyIds(depEl, info.Depends);
 
@@ -143,45 +140,6 @@ namespace MvpLauncher
             catch
             {
                 return null;
-            }
-        }
-
-        private static void ReadIcon(ZipArchive archive, JsonElement root, FabricModInfo info)
-        {
-            try
-            {
-                if (!root.TryGetProperty("icon", out var iconEl) ||
-                    iconEl.ValueKind != JsonValueKind.String)
-                {
-                    return;
-                }
-
-                var iconPath = iconEl.GetString();
-                if (string.IsNullOrWhiteSpace(iconPath)) return;
-
-                var iconEntry = archive.GetEntry(iconPath);
-                if (iconEntry == null) return;
-
-                using var iconStream = iconEntry.Open();
-                using var memory = new MemoryStream();
-                iconStream.CopyTo(memory);
-
-                var extension = Path.GetExtension(iconPath).ToLowerInvariant();
-                if (extension == ".jpg") extension = ".jpeg";
-
-                var mime = extension switch
-                {
-                    ".png" => "image/png",
-                    ".jpeg" => "image/jpeg",
-                    ".gif" => "image/gif",
-                    _ => "image/png"
-                };
-
-                info.IconUrl = $"data:{mime};base64,{Convert.ToBase64String(memory.ToArray())}";
-            }
-            catch
-            {
-                // An invalid icon must not prevent reading the rest of the mod.
             }
         }
 

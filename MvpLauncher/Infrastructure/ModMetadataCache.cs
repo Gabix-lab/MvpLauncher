@@ -24,9 +24,17 @@ namespace MvpLauncher.Infrastructure
     {
         private const int CacheVersion = 4;
 
+        private static readonly JsonSerializerOptions SerializerOptions = new()
+        {
+            WriteIndented = false,
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+        };
+
         private readonly string _path;
-        private readonly Dictionary<string, CachedMetadata> _entries;
+        private Dictionary<string, CachedMetadata> _entries =
+            new(StringComparer.OrdinalIgnoreCase);
         private readonly object _lock = new();
+        private bool _loaded;
         private bool _dirty;
 
         public ModMetadataCache()
@@ -35,7 +43,24 @@ namespace MvpLauncher.Infrastructure
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                 ".mvplauncher",
                 "mod-metadata.json");
+        }
 
+        /// <summary>
+        /// Loads the cache file once. Call this from a background thread so the
+        /// first window paint never waits for JSON parsing.
+        /// </summary>
+        public void Preload()
+        {
+            lock (_lock)
+            {
+                EnsureLoaded();
+            }
+        }
+
+        private void EnsureLoaded()
+        {
+            if (_loaded) return;
+            _loaded = true;
             _entries = Load();
         }
 
@@ -44,6 +69,7 @@ namespace MvpLauncher.Infrastructure
             info = null!;
             lock (_lock)
             {
+                EnsureLoaded();
                 if (!_entries.TryGetValue(fileName, out var c)) return false;
                 if (c.Size != fi.Length) return false;
                 if (c.Ticks != fi.LastWriteTimeUtc.Ticks) return false;
@@ -66,6 +92,7 @@ namespace MvpLauncher.Infrastructure
         {
             lock (_lock)
             {
+                EnsureLoaded();
                 _entries[fileName] = new CachedMetadata
                 {
                     Size = fi.Length,
@@ -87,6 +114,7 @@ namespace MvpLauncher.Infrastructure
             var set = new HashSet<string>(existingFileNames, StringComparer.OrdinalIgnoreCase);
             lock (_lock)
             {
+                EnsureLoaded();
                 var toRemove = _entries.Keys.Where(k => !set.Contains(k)).ToList();
                 if (toRemove.Count == 0) return;
                 foreach (var k in toRemove) _entries.Remove(k);
@@ -98,6 +126,7 @@ namespace MvpLauncher.Infrastructure
         {
             lock (_lock)
             {
+                EnsureLoaded();
                 if (!_dirty) return;
                 try
                 {
@@ -106,11 +135,7 @@ namespace MvpLauncher.Infrastructure
 
                     var wrapper = new CacheWrapper { Version = CacheVersion, Entries = _entries };
 
-                    File.WriteAllText(_path, JsonSerializer.Serialize(wrapper, new JsonSerializerOptions
-                    {
-                        WriteIndented = false,
-                        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-                    }));
+                    File.WriteAllText(_path, JsonSerializer.Serialize(wrapper, SerializerOptions));
                     _dirty = false;
                 }
                 catch { }

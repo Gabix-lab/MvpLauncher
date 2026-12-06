@@ -14,10 +14,11 @@ namespace MvpLauncher
             StartupStopwatch.Start();
 
             LoadingWindow? loading = null;
+            AppSettings? settings = null;
 
             try
             {
-                var settings = AppSettings.Load();
+                settings = AppSettings.Load();
                 ThemeManager.ApplyTheme(settings.Theme);
 
                 loading = new LoadingWindow();
@@ -32,7 +33,7 @@ namespace MvpLauncher
 
             try
             {
-                var main = new MainWindow();
+                var main = new MainWindow(settings ?? AppSettings.Load());
                 MainWindow = main;
                 main.Show();
 

@@ -1,5 +1,4 @@
 ﻿using System.Diagnostics;
-using System.IO;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Media;
@@ -61,7 +60,7 @@ namespace MvpLauncher
             {
                 From = 0,
                 To = 1,
-                Duration = TimeSpan.FromMilliseconds(280),
+                Duration = TimeSpan.FromMilliseconds(180),
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
             });
 
@@ -82,7 +81,7 @@ namespace MvpLauncher
             UpdateCircularProgress(0);
         }
 
-        private void OnClosing(object sender, System.ComponentModel.CancelEventArgs e)
+        private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
         {
             if (_startupComplete || _closingAnimationStarted) return;
 
@@ -98,13 +97,13 @@ namespace MvpLauncher
             var fade = new DoubleAnimation
             {
                 To = 0,
-                Duration = TimeSpan.FromMilliseconds(260),
+                Duration = TimeSpan.FromMilliseconds(180),
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
             };
             fade.Completed += (s, e) => tcs.TrySetResult();
 
             BeginAnimation(OpacityProperty, fade);
-            await Task.WhenAny(tcs.Task, Task.Delay(300));
+            await Task.WhenAny(tcs.Task, Task.Delay(220));
 
             _startupComplete = true;
             Close();
@@ -190,79 +189,24 @@ namespace MvpLauncher
             }
         }
 
-        private static string GetModsFolderPath()
-        {
-            string basePath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                ".mvplauncher");
-
-            try
-            {
-                var mcPath = new CmlLib.Core.MinecraftPath(basePath);
-                string modsFolder = Path.Combine(mcPath.BasePath, "mods");
-                Directory.CreateDirectory(modsFolder);
-                return modsFolder;
-            }
-            catch
-            {
-                return Path.Combine(basePath, "mods");
-            }
-        }
-
         public async Task RunStartupAsync()
         {
             try
             {
-                await Task.Delay(150);
-                if (_userCancelled) return;
-
-                SetStatus("Beállítások betöltése...", 10);
-                SetDetail("Konfigurációk olvasása...");
-                await Task.Yield();
-                if (_userCancelled) return;
-
-                SetStatus("Java ellenőrzése...", 30);
-                try
-                {
-                    var javaPath = await JavaManager.FindJavaAsync();
-                    SetDetail(javaPath != null
-                        ? "Java megtalálva"
-                        : "Java nem található – automatikus telepítés szükséges lehet");
-                }
-                catch (Exception ex)
-                {
-                    Debug.WriteLine($"[Loading] Java keresési hiba: {ex.Message}");
-                    SetDetail("Java ellenőrzés sikertelen");
-                }
-                await Task.Yield();
-                if (_userCancelled) return;
-
-                SetStatus("Modok szinkronizálása...", 60);
-                SetDetail("Szükséges fájlok ellenőrzése...");
-
-                string modsFolder = GetModsFolderPath();
-                var progress = new Progress<string>(SetDetail);
-
-                try
-                {
-                    await AutoModInstaller.EnsureRequiredModsAsync(modsFolder, progress);
-                    SetDetail("Minden mod a helyén van");
-                }
-                catch (Exception ex)
-                {
-                    Debug.WriteLine($"[Loading] AutoMod hiba: {ex.Message}");
-                    SetDetail("Mod szinkronizálás sikertelen – az indítás folytatódik");
-                }
-
-                if (_userCancelled) return;
-
-                SetStatus("Előkészítés...", 90);
+                SetStatus("Előkészítés...", 25);
                 SetDetail("Felhasználói felület betöltése...");
-                await Task.Delay(120);
+
+                // Let WPF render the loading window before App constructs the main
+                // window. Background priority runs after the render pass, so the
+                // first frame is on screen instead of being replaced immediately.
+                await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
                 if (_userCancelled) return;
 
                 SetStatus("Készen áll", 100);
                 SetDetail("");
+
+                // Give the progress animation one short frame before fading out.
+                await Task.Delay(100);
             }
             catch (Exception ex)
             {
