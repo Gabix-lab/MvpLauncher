@@ -7,6 +7,7 @@ using MvpLauncher.Infrastructure;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Net.Http;
 using System.Reflection;
@@ -61,6 +62,7 @@ namespace MvpLauncher
         private bool _isLoadingProfiles;
         private bool _isLoadingSettings;
         private bool _updatingMultiCount;
+        private bool _updatingMultiDelay;
         private bool _restoringMultiLaunch;
         private bool _applyingInstance;
         private bool _isLoadingInstanceSelector = true;
@@ -261,8 +263,7 @@ namespace MvpLauncher
             Closing += OnClosing;
         }
 
-        private async void OnLoaded(object sender, RoutedEventArgs e)
-        {
+        private async void OnLoaded(object sender, RoutedEventArgs e)        {
             try
             {
                 // Paint the main window before doing any remaining startup work.
@@ -2177,6 +2178,19 @@ namespace MvpLauncher
 
                 SelectJavaPreset(_settings.JavaPreset);
                 if (txtJavaArgs != null) txtJavaArgs.Text = _settings.JavaArgs ?? "";
+
+                var delay = Math.Clamp(_settings.MultiLaunchDelaySeconds, 0, 60);
+                if (txtMultiDelay != null)
+                    txtMultiDelay.Text = delay.ToString("0.#", CultureInfo.CurrentCulture);
+
+                var autoJoin = _settings.AutoJoinServerEnabled;
+                if (chkAutoJoinServer != null)
+                    chkAutoJoinServer.IsChecked = autoJoin;
+                if (txtAutoJoinServer != null)
+                {
+                    txtAutoJoinServer.Text = _settings.AutoJoinServerAddress ?? "";
+                    txtAutoJoinServer.IsEnabled = autoJoin;
+                }
             }
             finally
             {
@@ -3464,6 +3478,58 @@ namespace MvpLauncher
             SaveMultiLaunchToSettings();
         }
 
+        private void TxtMultiDelay_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (!IsLoaded || _updatingMultiDelay || _isLoadingSettings) return;
+
+            var raw = (txtMultiDelay.Text ?? "").Trim();
+            if (raw.Length == 0) return;
+
+            if (!TryParseDelay(raw, out var seconds)) return;
+
+            seconds = Math.Clamp(seconds, 0, 60);
+            _settings.MultiLaunchDelaySeconds = seconds;
+            ScheduleSave();
+        }
+
+        private void TxtMultiDelay_LostFocus(object sender, RoutedEventArgs e)
+        {
+            if (txtMultiDelay == null) return;
+
+            var seconds = Math.Clamp(_settings.MultiLaunchDelaySeconds, 0, 60);
+            _updatingMultiDelay = true;
+            try
+            {
+                txtMultiDelay.Text = seconds.ToString("0.#", CultureInfo.CurrentCulture);
+            }
+            finally
+            {
+                _updatingMultiDelay = false;
+            }
+        }
+
+        private static bool TryParseDelay(string raw, out double seconds)
+            => LaunchInputParser.TryParseDelaySeconds(raw, out seconds);
+
+        private void ChkAutoJoinServer_Changed(object sender, RoutedEventArgs e)
+        {
+            var enabled = chkAutoJoinServer?.IsChecked == true;
+            if (txtAutoJoinServer != null) txtAutoJoinServer.IsEnabled = enabled;
+
+            if (!IsLoaded || _isLoadingSettings) return;
+
+            _settings.AutoJoinServerEnabled = enabled;
+            ScheduleSave();
+        }
+
+        private void TxtAutoJoinServer_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (!IsLoaded || _isLoadingSettings) return;
+
+            _settings.AutoJoinServerAddress = (txtAutoJoinServer.Text ?? "").Trim();
+            ScheduleSave();
+        }
+
         private void BtnAddMultiInstance_Click(object sender, RoutedEventArgs e)
         {
             if (MultiLaunchInstances.Count >= MaxMultiLaunchClients) return;
@@ -3953,13 +4019,25 @@ namespace MvpLauncher
             for (var i = 0; i < jvmArgs.Count; i++)
                 mArgs[i] = new MArgument(jvmArgs[i]);
 
-            return new MLaunchOption
+            var option = new MLaunchOption
             {
                 MaximumRamMb = ramMb,
                 Session = session,
                 JavaPath = GetLaunchJavaPath(),
                 ExtraJvmArguments = mArgs
             };
+
+            if (_settings.AutoJoinServerEnabled)
+            {
+                var (host, port) = LaunchInputParser.ParseServerAddress(_settings.AutoJoinServerAddress);
+                if (!string.IsNullOrWhiteSpace(host))
+                {
+                    option.ServerIp = host;
+                    if (port.HasValue) option.ServerPort = port.Value;
+                }
+            }
+
+            return option;
         }
 
         private void AttachExitHandler(Process process, string behavior, bool showOnExit)
@@ -4123,9 +4201,12 @@ namespace MvpLauncher
                 var fabricVersionName = await GetOrInstallFabricVersionAsync();
 
                 var launched = 0;
+                var delayMs = (int)Math.Round(
+                    Math.Clamp(_settings.MultiLaunchDelaySeconds, 0, 60) * 1000);
 
-                foreach (var inst in instances)
+                for (var i = 0; i < instances.Count; i++)
                 {
+                    var inst = instances[i];
                     try
                     {
                         if (lblStatus != null) lblStatus.Text = $"Indítás: {inst.SelectedAccount}...";
@@ -4135,7 +4216,10 @@ namespace MvpLauncher
                             attachExitHandler: false, behavior: "Nothing");
 
                         launched++;
-                        await Task.Delay(1500);
+
+                        // Az utolsó kliens után már nem kell várni.
+                        if (i < instances.Count - 1 && delayMs > 0)
+                            await Task.Delay(delayMs);
                     }
                     catch (Exception ex)
                     {

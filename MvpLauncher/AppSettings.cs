@@ -25,6 +25,9 @@ namespace MvpLauncher
         public ObservableCollection<InstanceProfile> InstanceProfiles { get; set; } = new();
         public string SelectedInstanceProfile { get; set; } = "";
         public List<string> MultiLaunchAccounts { get; set; } = new();
+        public double MultiLaunchDelaySeconds { get; set; } = 1.5;
+        public bool AutoJoinServerEnabled { get; set; }
+        public string AutoJoinServerAddress { get; set; } = "";
 
         public static string SettingsPath =>
             Path.Combine(
@@ -113,6 +116,13 @@ namespace MvpLauncher
 
             if (MultiLaunchAccounts == null)
                 MultiLaunchAccounts = new List<string>();
+
+            if (double.IsNaN(MultiLaunchDelaySeconds) || double.IsInfinity(MultiLaunchDelaySeconds))
+                MultiLaunchDelaySeconds = 1.5;
+            MultiLaunchDelaySeconds = Math.Clamp(MultiLaunchDelaySeconds, 0, 60);
+
+            if (AutoJoinServerAddress == null) AutoJoinServerAddress = "";
+            AutoJoinServerAddress = AutoJoinServerAddress.Trim();
         }
 
         public void CopyFrom(AppSettings source)
@@ -139,6 +149,9 @@ namespace MvpLauncher
 
             SelectedInstanceProfile = source.SelectedInstanceProfile;
             MultiLaunchAccounts = new List<string>(source.MultiLaunchAccounts);
+            MultiLaunchDelaySeconds = source.MultiLaunchDelaySeconds;
+            AutoJoinServerEnabled = source.AutoJoinServerEnabled;
+            AutoJoinServerAddress = source.AutoJoinServerAddress;
         }
 
         public void Save()
